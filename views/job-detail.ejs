@@ -1,0 +1,180 @@
+<%- include('partials/head', { title }) %>
+<%- include('partials/nav', { activeNav, user }) %>
+
+<div class="breadcrumb">
+  <a href="/remotes">rclone Remotes</a>
+  <span>/</span>
+  <a href="/remotes/<%= encodeURIComponent(remoteName) %>"><%= remoteName %></a>
+  <span>/</span>
+  <strong><%= job.name %></strong>
+</div>
+
+<div class="page-header">
+  <div>
+    <div class="actions-row">
+      <h1 class="page-title"><%= job.name %></h1>
+      <% if (job.running) { %>
+        <span class="badge badge-info" id="job-status-badge"><span class="pulse-dot"></span>Running</span>
+      <% } else if (job.enabled) { %>
+        <span class="badge badge-success" id="job-status-badge">Enabled</span>
+      <% } else { %>
+        <span class="badge badge-muted" id="job-status-badge">Paused</span>
+      <% } %>
+    </div>
+    <p class="page-subtitle">
+      Remote destination: <code class="mono"><%= remoteName %>:<%= job.remote_dest || '' %></code>
+      &nbsp;|&nbsp; Schedule: <strong><%= job.schedule_summary %></strong> (<code class="mono"><%= job.cron_expression %></code>)
+    </p>
+  </div>
+  <div class="actions-row">
+    <a href="/remotes/<%= encodeURIComponent(remoteName) %>" class="btn btn-ghost">
+      <%- include('partials/icon', { name: 'arrowLeft' }) %>
+      <span>Back to <%= remoteName %></span>
+    </a>
+    <button type="button" class="btn btn-success" id="run-now-btn" <%= job.running ? 'disabled' : '' %>>
+      <%- include('partials/icon', { name: 'play' }) %>
+      <span>Run Backup Now</span>
+    </button>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom: 20px;">
+  <div class="job-meta-grid" style="background: transparent; border: none; padding: 0;">
+    <div>
+      <div class="meta-label">Source Directories</div>
+      <div class="mono" style="font-size: 12.5px;">
+        <% job.source_dirs.forEach((d) => { %>
+          <div><%= d %></div>
+        <% }) %>
+      </div>
+    </div>
+    <div>
+      <div class="meta-label">Archive Format &amp; Excludes</div>
+      <div><code>.<%= job.archive_format %></code></div>
+      <div class="help-text mono"><%= (job.exclude_patterns || []).join(', ') || 'No excludes' %></div>
+    </div>
+    <div>
+      <div class="meta-label">Retention Policy</div>
+      <div>
+        <% if (job.retention_count > 0) { %>
+          Keep latest <strong><%= job.retention_count %></strong> backup(s)
+        <% } else { %>
+          Keep <strong>All</strong> backups
+        <% } %>
+      </div>
+      <div class="help-text">Deletes older backups only after upload succeeds</div>
+    </div>
+    <div>
+      <div class="meta-label">Next Scheduled Run (<%= timezone %>)</div>
+      <div><%= job.next_run_at ? new Date(job.next_run_at).toLocaleString() : 'Paused' %></div>
+    </div>
+  </div>
+</div>
+
+<!-- Live / Latest Run Log Terminal -->
+<div class="card" style="margin-bottom: 20px;">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Execution Console Output</h2>
+      <span class="help-text" id="active-run-label">
+        <%= runs.length > 0 ? `Showing Run #${runs[0].id} (${runs[0].status})` : 'No runs yet' %>
+      </span>
+    </div>
+    <div class="actions-row">
+      <button type="button" class="btn btn-sm" id="refresh-log-btn">
+        <%- include('partials/icon', { name: 'refresh' }) %>
+        <span>Refresh</span>
+      </button>
+    </div>
+  </div>
+  <pre class="log-terminal" id="run-log-terminal"><%= runs.length > 0 ? (runs[0].logs || 'No log output recorded.') : 'Click "Run Backup Now" to execute this backup job immediately.' %></pre>
+</div>
+
+<!-- Files Currently Stored on Remote -->
+<div class="card" style="margin-bottom: 20px;">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Files Stored on <%= remoteName %>:<%= job.remote_dest || '' %></h2>
+      <span class="help-text">Live listing directly from Linux <code>rclone lsjson</code></span>
+    </div>
+    <button type="button" class="btn btn-sm" id="load-remote-files-btn">
+      <%- include('partials/icon', { name: 'refresh' }) %>
+      <span>Load Remote Files</span>
+    </button>
+  </div>
+  <div id="remote-files-box">
+    <p class="page-subtitle">Click <strong>Load Remote Files</strong> to query current files stored on <code><%= remoteName %></code>.</p>
+  </div>
+</div>
+
+<!-- Run History -->
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Run History</h2>
+  </div>
+  <% if (runs.length === 0) { %>
+    <p class="page-subtitle">No runs recorded yet for this job.</p>
+  <% } else { %>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Run ID</th>
+            <th>Started</th>
+            <th>Trigger</th>
+            <th>Archive Filename</th>
+            <th>Size</th>
+            <th>Files</th>
+            <th>Old Deleted</th>
+            <th>Duration</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% runs.forEach((run) => {
+            let deleted = [];
+            try { deleted = JSON.parse(run.deleted_old_files || '[]'); } catch {}
+          %>
+            <tr>
+              <td>#<%= run.id %></td>
+              <td><%= new Date(run.started_at).toLocaleString() %></td>
+              <td><span class="badge badge-muted"><%= run.trigger_type %></span></td>
+              <td class="mono"><%= run.archive_name || '—' %></td>
+              <td><%= run.archive_size_bytes ? (run.archive_size_bytes / (1024 * 1024)).toFixed(2) + ' MB' : '—' %></td>
+              <td><%= run.files_count || 0 %></td>
+              <td>
+                <% if (deleted.length > 0) { %>
+                  <span class="badge badge-warning" title="<%= deleted.join('\n') %>"><%= deleted.length %> deleted</span>
+                <% } else { %>
+                  —
+                <% } %>
+              </td>
+              <td><%= run.duration_ms ? (run.duration_ms / 1000).toFixed(1) + 's' : '—' %></td>
+              <td>
+                <% if (run.status === 'success') { %>
+                  <span class="badge badge-success">Success</span>
+                <% } else if (run.status === 'running') { %>
+                  <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
+                <% } else { %>
+                  <span class="badge badge-danger" title="<%= run.error_message || '' %>">Failed</span>
+                <% } %>
+              </td>
+              <td>
+                <button type="button" class="btn btn-sm" onclick="JobDetail.viewRunLog(<%= run.id %>)">View Log</button>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+
+<script>
+  window.__JOB_ID__ = <%- JSON.stringify(job.id) %>;
+  window.__INITIAL_RUN_ID__ = <%- JSON.stringify(runs.length > 0 ? runs[0].id : null) %>;
+  window.__INITIAL_RUN_STATUS__ = <%- JSON.stringify(runs.length > 0 ? runs[0].status : null) %>;
+</script>
+<%- include('partials/footer') %>
+<script src="/public/js/job-detail.js"></script>

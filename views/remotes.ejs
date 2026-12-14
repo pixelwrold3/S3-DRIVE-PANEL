@@ -1,0 +1,156 @@
+<%- include('partials/head', { title }) %>
+<%- include('partials/nav', { activeNav, user }) %>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Configured rclone Remotes</h1>
+    <p class="page-subtitle">
+      Showing remotes configured via Linux <code>rclone config</code>. Open a remote to create and manage automated tar backups.
+    </p>
+  </div>
+  <div class="actions-row">
+    <a href="/remotes" class="btn">
+      <%- include('partials/icon', { name: 'refresh' }) %>
+      <span>Refresh Remotes</span>
+    </a>
+  </div>
+</div>
+
+<% if (!rcloneStatus.installed) { %>
+  <div class="alert alert-danger">
+    <strong>rclone not detected:</strong> <%= rcloneStatus.error %>.
+    On Ubuntu 24.04, install rclone and add your Google Drive / S3 remotes via <code>rclone config</code>.
+  </div>
+<% } else if (rcloneStatus.error) { %>
+  <div class="alert alert-warning">
+    <strong>rclone notice:</strong> <%= rcloneStatus.error %>
+  </div>
+<% } %>
+
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-label">Linux rclone Remotes</div>
+    <div class="stat-value"><%= stats.totalRemotes %></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Total Backup Jobs</div>
+    <div class="stat-value"><%= stats.totalJobs %></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Active Schedules</div>
+    <div class="stat-value"><%= stats.activeJobs %></div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Running Right Now</div>
+    <div class="stat-value"><%= stats.runningJobs %></div>
+  </div>
+</div>
+
+<% if (remotes.length === 0) { %>
+  <div class="card" style="margin-bottom: 24px;">
+    <h3 class="card-title" style="margin-bottom: 8px;">No rclone remotes found</h3>
+    <p class="page-subtitle" style="margin-bottom: 12px;">
+      Add a Google Drive or S3 remote on your Ubuntu server first using the terminal:
+    </p>
+    <pre class="log-terminal" style="max-height: 120px;">rclone config
+# Follow the prompts to add "gdrive" (drive) or "aws-s3" (s3)
+# Then refresh this page!
+# Active rclone config path: <%= rcloneStatus.configFile || 'default (~/.config/rclone/rclone.conf)' %></pre>
+  </div>
+<% } else { %>
+  <div class="remotes-grid">
+    <% remotes.forEach((remote) => { %>
+      <div class="remote-card">
+        <div class="remote-top">
+          <div>
+            <div class="remote-name"><%= remote.name %></div>
+            <span class="help-text mono"><%= remote.name %>:</span>
+          </div>
+          <span class="badge <%= remote.type === 'drive' ? 'badge-info' : (remote.type === 's3' ? 'badge-warning' : 'badge-primary') %>">
+            <%= remote.type.toUpperCase() %>
+          </span>
+        </div>
+
+        <div class="remote-meta-list">
+          <% if (remote.meta && remote.meta.provider) { %>
+            <div>Provider: <strong><%= remote.meta.provider %></strong></div>
+          <% } %>
+          <% if (remote.meta && remote.meta.region) { %>
+            <div>Region: <strong><%= remote.meta.region %></strong></div>
+          <% } %>
+          <div>Automated Jobs: <strong><%= remote.jobCount %></strong> (<%= remote.activeCount %> enabled)</div>
+          <div>
+            Last Activity:
+            <strong><%= remote.lastRun ? new Date(remote.lastRun).toLocaleString() : 'Never' %></strong>
+          </div>
+        </div>
+
+        <div class="actions-row" style="margin-top: auto; padding-top: 6px;">
+          <a href="/remotes/<%= encodeURIComponent(remote.name) %>" class="btn btn-primary btn-block">
+            <span>Open Remote &amp; Manage Backups</span>
+            <%- include('partials/icon', { name: 'arrowRight' }) %>
+          </a>
+        </div>
+      </div>
+    <% }) %>
+  </div>
+<% } %>
+
+<% if (orphanedJobs.length > 0) { %>
+  <div class="alert alert-warning">
+    <strong>Note:</strong> <%= orphanedJobs.length %> saved backup job(s) reference a remote not currently listed in Linux <code>rclone</code> config:
+    <%= Array.from(new Set(orphanedJobs.map((j) => j.remote_name))).join(', ') %>.
+  </div>
+<% } %>
+
+<div class="card">
+  <div class="card-header">
+    <h2 class="card-title">Recent Backup Activity</h2>
+    <a href="/logs" class="btn btn-sm">View All Logs</a>
+  </div>
+
+  <% if (recentRuns.length === 0) { %>
+    <p class="page-subtitle">No backups have been executed yet. Open any remote above to configure your first automated backup.</p>
+  <% } else { %>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Started</th>
+            <th>Remote</th>
+            <th>Job</th>
+            <th>Archive</th>
+            <th>Size</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% recentRuns.forEach((run) => { %>
+            <tr>
+              <td><%= new Date(run.started_at).toLocaleString() %></td>
+              <td><a href="/remotes/<%= encodeURIComponent(run.remote_name) %>"><%= run.remote_name %></a></td>
+              <td><a href="/remotes/<%= encodeURIComponent(run.remote_name) %>/jobs/<%= run.job_id %>"><%= run.job_name %></a></td>
+              <td class="mono"><%= run.archive_name || '—' %></td>
+              <td><%= run.archive_size_bytes ? (run.archive_size_bytes / (1024 * 1024)).toFixed(2) + ' MB' : '—' %></td>
+              <td>
+                <% if (run.status === 'success') { %>
+                  <span class="badge badge-success">Success</span>
+                <% } else if (run.status === 'running') { %>
+                  <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
+                <% } else { %>
+                  <span class="badge badge-danger">Failed</span>
+                <% } %>
+              </td>
+              <td>
+                <a href="/remotes/<%= encodeURIComponent(run.remote_name) %>/jobs/<%= run.job_id %>" class="btn btn-sm">Inspect</a>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+
+<%- include('partials/footer') %>

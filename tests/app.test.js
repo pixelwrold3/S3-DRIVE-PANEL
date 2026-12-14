@@ -1,0 +1,284 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const tmpTestDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rbp_node_test_'));
+const fakeBinDir = path.join(tmpTestDir, 'bin');
+const fakeRemoteDir = path.join(tmpTestDir, 'remote_gdrive');
+const sampleSrcDir = path.join(tmpTestDir, 'sample_app');
+fs.mkdirSync(fakeBinDir, { recursive: true });
+fs.mkdirSync(path.join(fakeRemoteDir, 'backups'), { recursive: true });
+fs.mkdirSync(sampleSrcDir, { recursive: true });
+fs.writeFileSync(path.join(sampleSrcDir, 'hello.txt'), 'hello backup panel');
+
+// Create a cross-platform fake rclone script for integration tests
+const fakeRclonePy = path.join(fakeBinDir, 'fake_rclone.py');
+fs.writeFileSync(
+  fakeRclonePy,
+  `import json, os, shutil, sys
+REMOTE_DIR = ${JSON.stringify(fakeRemoteDir)}
+args = sys.argv[1:]
+while args and args[0] == "--config":
+    args = args[2:]
+cmd = args[0] if args else ""
+
+def resolve_target(target):
+    sub = target.split(":", 1)[1] if ":" in target else target
+    sub = sub.strip("/")
+    return os.path.join(REMOTE_DIR, *sub.split("/")) if sub else REMOTE_DIR
+
+if cmd == "version":
+    print("rclone v1.68.0-mock")
+elif cmd == "config" and len(args) > 1 and args[1] == "file":
+    print("Configuration file is stored at:\\n/tmp/mock-rclone.conf")
+elif cmd == "listremotes":
+    print("gdrive-test: drive")
+    print("aws-s3-test: s3")
+elif cmd == "config" and len(args) > 1 and args[1] == "dump":
+    print(json.dumps({
+        "gdrive-test": {"type": "drive", "scope": "drive", "token": "SECRET_MUST_NOT_LEAK"},
+        "aws-s3-test": {"type": "s3", "provider": "AWS", "region": "ap-south-1", "secret_access_key": "SECRET"}
+    }))
+elif cmd == "about":
+    print(json.dumps({"total": 1000000000, "used": 250000000}))
+elif cmd == "copyto":
+    src = args[1]
+    dst = resolve_target(args[2])
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copy2(src, dst)
+    print("Copied successfully")
+elif cmd == "lsjson":
+    target = resolve_target(args[1])
+    files_only = "--files-only" in args
+    dirs_only = "--dirs-only" in args
+    items = []
+    if os.path.isfile(target):
+        st = os.stat(target)
+        items.append({"Name": os.path.basename(target), "Size": st.st_size, "IsDir": False, "ModTime": "2026-12-14T10:00:00Z"})
+    elif os.path.isdir(target):
+        for entry in sorted(os.listdir(target)):
+            full = os.path.join(target, entry)
+            is_dir = os.path.isdir(full)
+            if files_only and is_dir:
+                continue
+            if dirs_only and not is_dir:
+                continue
+            st = os.stat(full)
+            items.append({"Name": entry, "Size": 0 if is_dir else st.st_size, "IsDir": is_dir, "ModTime": "2026-12-14T10:00:00Z"})
+    print(json.dumps(items))
+elif cmd == "deletefile":
+    target = resolve_target(args[1])
+    if os.path.isfile(target):
+        os.remove(target)
+    else:
+        sys.exit(1)
+`
+);
+
+let fakeRcloneBin;
+const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
+if (process.platform === 'win32') {
+  fakeRcloneBin = path.join(fakeBinDir, 'rclone.cmd');
+  fs.writeFileSync(fakeRcloneBin, `@echo off\r\n${pythonCmd} "${fakeRclonePy}" %*\r\n`);
+} else {
+  fakeRcloneBin = path.join(fakeBinDir, 'rclone');
+  fs.writeFileSync(fakeRcloneBin, `#!/usr/bin/env bash\nexec ${pythonCmd} "${fakeRclonePy}" "$@"\n`);
+  fs.chmodSync(fakeRcloneBin, 0o755);
+}
+
+// Configure env BEFORE loading config/db/app
+process.env.DATA_DIR = path.join(tmpTestDir, 'data');
+process.env.TEMP_DIR = path.join(tmpTestDir, 'stage');
+process.env.RCLONE_BIN = fakeRcloneBin;
+process.env.PYTHON_BIN = pythonCmd;
+process.env.ADMIN_USERNAME = 'admin';
+process.env.ADMIN_PASSWORD = 'TestPassword123!';
+process.env.SESSION_SECRET = 'test-session-secret-0123456789';
+
+const { db } = require('../src/db/database');
+const { createApp } = require('../src/app');
+const { stopAllJobs } = require('../src/services/scheduler');
+
+let server;
+let baseUrl;
+
+test.before(async () => {
+  await db.init({
+    adminUsername: process.env.ADMIN_USERNAME,
+    adminPassword: process.env.ADMIN_PASSWORD,
+  });
+  const app = createApp();
+  await new Promise((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+});
+
+test.after(async () => {
+  stopAllJobs();
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  db.close();
+  fs.rmSync(tmpTestDir, { recursive: true, force: true });
+});
+
+test('Direct URLs and APIs strictly block unauthenticated access', async () => {
+  const protectedPages = [
+    '/',
+    '/remotes',
+    '/remotes/gdrive-test',
+    '/remotes/gdrive-test/jobs/1',
+    '/logs',
+    '/settings',
+  ];
+
+  for (const pagePath of protectedPages) {
+    const res = await fetch(`${baseUrl}${pagePath}`, { redirect: 'manual' });
+    assert.equal(res.status, 302, `Expected 302 redirect for unauthenticated ${pagePath}`);
+    const location = res.headers.get('location') || '';
+    assert.ok(location.startsWith('/login'), `Expected redirect to /login, got ${location}`);
+  }
+
+  const protectedApis = [
+    '/api/remotes',
+    '/api/fs/browse',
+    '/api/runs',
+    '/api/jobs/1',
+  ];
+  for (const apiPath of protectedApis) {
+    const res = await fetch(`${baseUrl}${apiPath}`);
+    assert.equal(res.status, 401, `Expected 401 for unauthenticated ${apiPath}`);
+  }
+});
+
+test('Login, session protection, remote discovery, directory browser, job CRUD, execution, and logout', async () => {
+  // 1. Invalid login fails
+  const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: 'wrong-password' }),
+  });
+  assert.equal(badLogin.status, 401);
+
+  // 2. Valid login succeeds and sets HttpOnly cookie
+  const goodLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: 'TestPassword123!', next: '/remotes' }),
+  });
+  assert.equal(goodLogin.status, 200);
+  const setCookie = goodLogin.headers.get('set-cookie');
+  assert.ok(setCookie && setCookie.includes('rbp_session='), 'Expected session cookie');
+  const cookieHeader = setCookie.split(';')[0];
+
+  // 3. Authenticated access to /remotes returns HTML and lists Linux rclone remotes without leaking tokens
+  const remotesPage = await fetch(`${baseUrl}/remotes`, {
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(remotesPage.status, 200);
+  const remotesHtml = await remotesPage.text();
+  assert.ok(remotesHtml.includes('gdrive-test'));
+  assert.ok(remotesHtml.includes('aws-s3-test'));
+  assert.ok(!remotesHtml.includes('SECRET_MUST_NOT_LEAK'));
+
+  // 4. API remotes also does not leak secrets
+  const remotesApi = await fetch(`${baseUrl}/api/remotes`, {
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(remotesApi.status, 200);
+  const remotesJson = await remotesApi.json();
+  assert.equal(remotesJson.remotes.length, 2);
+  assert.equal(JSON.stringify(remotesJson).includes('SECRET_MUST_NOT_LEAK'), false);
+
+  // 5. Machine directory browser works
+  const fsRes = await fetch(`${baseUrl}/api/fs/browse?path=${encodeURIComponent(tmpTestDir)}`, {
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(fsRes.status, 200);
+  const fsJson = await fsRes.json();
+  assert.ok(fsJson.directories.some((d) => d.name === 'sample_app'));
+
+  // 6. Cron preview validates hourly schedule
+  const cronRes = await fetch(`${baseUrl}/api/cron/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookieHeader },
+    body: JSON.stringify({ schedule_mode: 'hourly', schedule_config: { everyHours: 2, minute: 15 } }),
+  });
+  assert.equal(cronRes.status, 200);
+  const cronJson = await cronRes.json();
+  assert.equal(cronJson.cronExpression, '15 */2 * * *');
+  assert.equal(cronJson.nextRuns.length, 5);
+
+  // 7. Create Automated Backup job on gdrive-test
+  const createJobRes = await fetch(`${baseUrl}/api/remotes/gdrive-test/jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookieHeader },
+    body: JSON.stringify({
+      name: 'Automated Backup',
+      source_dirs: [sampleSrcDir],
+      remote_dest: 'backups',
+      archive_format: 'tar',
+      exclude_patterns: [],
+      retention_count: 3,
+      schedule_mode: 'hourly',
+      schedule_config: { everyHours: 1, minute: 0 },
+      enabled: true,
+    }),
+  });
+  assert.equal(createJobRes.status, 201);
+  const { job } = await createJobRes.json();
+  assert.equal(job.remote_name, 'gdrive-test');
+  assert.equal(job.retention_count, 3);
+
+  // 8. Trigger manual run & poll until finished
+  const runRes = await fetch(`${baseUrl}/api/jobs/${job.id}/run`, {
+    method: 'POST',
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(runRes.status, 202);
+  const { runId } = await runRes.json();
+
+  let runRecord = null;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 150));
+    const check = await fetch(`${baseUrl}/api/runs/${runId}`, {
+      headers: { Cookie: cookieHeader },
+    });
+    const body = await check.json();
+    if (body.run.status !== 'running') {
+      runRecord = body.run;
+      break;
+    }
+  }
+  assert.ok(runRecord, 'Run did not complete in time');
+  assert.equal(runRecord.status, 'success', `Expected backup run success, got error: ${runRecord.error_message}`);
+  assert.match(runRecord.archive_name, /^Automated Backup \(sample_app\) \d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.tar$/);
+
+  // 9. Verify remote file listing via API
+  const remoteFilesRes = await fetch(`${baseUrl}/api/jobs/${job.id}/remote-files`, {
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(remoteFilesRes.status, 200);
+  const remoteFilesJson = await remoteFilesRes.json();
+  assert.ok(remoteFilesJson.files.some((f) => f.name === runRecord.archive_name));
+
+  // 10. Logout invalidates session cookie
+  const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+    method: 'POST',
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(logoutRes.status, 200);
+
+  const afterLogoutPage = await fetch(`${baseUrl}/remotes/gdrive-test`, {
+    headers: { Cookie: cookieHeader },
+    redirect: 'manual',
+  });
+  assert.equal(afterLogoutPage.status, 302);
+  assert.ok((afterLogoutPage.headers.get('location') || '').startsWith('/login'));
+});

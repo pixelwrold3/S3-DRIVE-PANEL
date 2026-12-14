@@ -1,0 +1,122 @@
+<%- include('partials/head', { title }) %>
+<%- include('partials/nav', { activeNav, user }) %>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Settings &amp; Credentials</h1>
+    <p class="page-subtitle">Manage panel login accounts, update your password, and inspect Ubuntu / rclone runtime diagnostics.</p>
+  </div>
+</div>
+
+<div class="form-grid" style="align-items: start;">
+  <div class="card">
+    <h2 class="card-title" style="margin-bottom: 14px;">Change My Password (<%= user.username %>)</h2>
+    <div id="pw-msg" class="alert" style="display: none;"></div>
+    <form id="change-password-form">
+      <div class="form-group">
+        <label for="current-password">Current Password</label>
+        <input type="password" id="current-password" required autocomplete="current-password" />
+      </div>
+      <div class="form-group">
+        <label for="new-password">New Password (min 6 characters)</label>
+        <input type="password" id="new-password" required minlength="6" autocomplete="new-password" />
+      </div>
+      <button type="submit" class="btn btn-primary">Update Password</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title" style="margin-bottom: 14px;">Panel Accounts</h2>
+    <div class="table-wrap" style="margin-bottom: 16px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Role</th>
+            <th>Created</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% users.forEach((u) => { %>
+            <tr>
+              <td><strong><%= u.username %></strong> <%= u.id === user.id ? '(You)' : '' %></td>
+              <td><span class="badge badge-primary"><%= u.role %></span></td>
+              <td><%= new Date(u.created_at).toLocaleDateString() %></td>
+              <td>
+                <% if (u.id !== user.id) { %>
+                  <button type="button" class="btn btn-danger btn-sm" onclick="SettingsPanel.deleteUser(<%= u.id %>, '<%= u.username %>')">Delete</button>
+                <% } %>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin: 0 0 10px; font-size: 14.5px;">Add New Login Account</h3>
+    <div id="user-msg" class="alert" style="display: none;"></div>
+    <form id="create-user-form">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="new-username">Username</label>
+          <input type="text" id="new-username" required minlength="3" placeholder="opsuser" />
+        </div>
+        <div class="form-group">
+          <label for="new-user-password">Password</label>
+          <input type="password" id="new-user-password" required minlength="6" placeholder="••••••" />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm">+ Add User</button>
+    </form>
+  </div>
+</div>
+
+<div class="card" style="margin-top: 20px;">
+  <h2 class="card-title" style="margin-bottom: 14px;">System &amp; rclone Runtime Diagnostics</h2>
+  <div class="table-wrap">
+    <table>
+      <tbody>
+        <tr>
+          <th>rclone Status</th>
+          <td>
+            <% if (rcloneStatus.installed) { %>
+              <span class="badge badge-success">Installed</span>
+              <span class="mono" style="margin-left: 8px;"><%= rcloneStatus.version %></span>
+            <% } else { %>
+              <span class="badge badge-danger">Missing</span>
+              <span style="margin-left: 8px;"><%= rcloneStatus.error %></span>
+            <% } %>
+          </td>
+        </tr>
+        <tr>
+          <th>rclone Config File</th>
+          <td class="mono"><%= rcloneStatus.configFile || 'Default' %></td>
+        </tr>
+        <tr>
+          <th>Node.js / Platform</th>
+          <td class="mono"><%= systemInfo.nodeVersion %> — <%= systemInfo.platform %></td>
+        </tr>
+        <tr>
+          <th>Python Worker Binary</th>
+          <td class="mono"><%= systemInfo.pythonBin %></td>
+        </tr>
+        <tr>
+          <th>Timezone</th>
+          <td class="mono"><%= systemInfo.timezone %></td>
+        </tr>
+        <tr>
+          <th>Temporary Tar Staging Dir</th>
+          <td class="mono"><%= systemInfo.tempDir %></td>
+        </tr>
+        <tr>
+          <th>SQLite Database Path</th>
+          <td class="mono"><%= systemInfo.dbPath %></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<%- include('partials/footer') %>
+<script src="/public/js/settings.js"></script>

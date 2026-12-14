@@ -1,0 +1,392 @@
+<%- include('partials/head', { title }) %>
+<%- include('partials/nav', { activeNav, user }) %>
+
+<div class="breadcrumb">
+  <a href="/remotes">rclone Remotes</a>
+  <span>/</span>
+  <strong><%= remoteName %></strong>
+</div>
+
+<div class="page-header">
+  <div>
+    <div class="actions-row">
+      <h1 class="page-title"><%= remoteName %></h1>
+      <% if (remoteInfo) { %>
+        <span class="badge <%= remoteInfo.type === 'drive' ? 'badge-info' : (remoteInfo.type === 's3' ? 'badge-warning' : 'badge-primary') %>">
+          <%= remoteInfo.type.toUpperCase() %>
+        </span>
+      <% } else { %>
+        <span class="badge badge-danger">Not found in rclone config</span>
+      <% } %>
+    </div>
+    <p class="page-subtitle">
+      Manage multiple automated tar backup schedules, directory selections, and retention rules for <code><%= remoteName %>:</code>.
+      <% if (remoteInfo && remoteInfo.about && remoteInfo.about.total) { %>
+        Storage: <strong><%= (remoteInfo.about.used / (1024**3)).toFixed(2) %> GB</strong> used of <strong><%= (remoteInfo.about.total / (1024**3)).toFixed(2) %> GB</strong>
+      <% } %>
+    </p>
+  </div>
+  <div class="actions-row">
+    <a href="/remotes" class="btn btn-ghost">
+      <%- include('partials/icon', { name: 'arrowLeft' }) %>
+      <span>All Remotes</span>
+    </a>
+    <button type="button" class="btn btn-primary" id="open-create-job-btn" <%= !remoteInfo ? 'disabled' : '' %>>
+      <%- include('partials/icon', { name: 'plus' }) %>
+      <span>Create Automated Backup</span>
+    </button>
+  </div>
+</div>
+
+<% if (!rcloneStatus.installed) { %>
+  <div class="alert alert-danger">
+    <strong>rclone error:</strong> <%= rcloneStatus.error %>
+  </div>
+<% } else if (!remoteInfo) { %>
+  <div class="alert alert-warning">
+    Remote <code><%= remoteName %></code> was not detected in Linux <code>rclone listremotes</code>. Configure it via <code>rclone config</code> first to create or run jobs.
+  </div>
+<% } %>
+
+<div class="jobs-list" id="jobs-container">
+  <% if (jobs.length === 0) { %>
+    <div class="card">
+      <h3 class="card-title" style="margin-bottom: 6px;">No automated backups configured for <%= remoteName %></h3>
+      <p class="page-subtitle" style="margin-bottom: 14px;">
+        Click <strong>+ Create Automated Backup</strong> to pick server directories, set your schedule (hourly, daily, or custom cron), and configure retention.
+      </p>
+      <% if (remoteInfo) { %>
+        <button type="button" class="btn btn-primary" onclick="document.getElementById('open-create-job-btn').click()">
+          <%- include('partials/icon', { name: 'plus' }) %>
+          <span>Create Automated Backup</span>
+        </button>
+      <% } %>
+    </div>
+  <% } else { %>
+    <% jobs.forEach((job) => { %>
+      <div class="job-card" data-job-id="<%= job.id %>">
+        <div class="job-header">
+          <div>
+            <div class="actions-row" style="margin-bottom: 4px;">
+              <h3 style="margin: 0; font-size: 17px;">
+                <a href="/remotes/<%= encodeURIComponent(remoteName) %>/jobs/<%= job.id %>" style="color: var(--text);">
+                  <%= job.name %>
+                </a>
+              </h3>
+              <% if (job.running) { %>
+                <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
+              <% } else if (job.enabled) { %>
+                <span class="badge badge-success">Enabled</span>
+              <% } else { %>
+                <span class="badge badge-muted">Paused</span>
+              <% } %>
+
+              <% if (job.last_status === 'success') { %>
+                <span class="badge badge-success">Last: Success</span>
+              <% } else if (job.last_status === 'failed') { %>
+                <span class="badge badge-danger">Last: Failed</span>
+              <% } else if (job.last_status === 'running') { %>
+                <span class="badge badge-info">In Progress</span>
+              <% } else { %>
+                <span class="badge badge-muted">Never Run</span>
+              <% } %>
+            </div>
+            <div class="help-text">
+              Destination: <code class="mono"><%= remoteName %>:<%= job.remote_dest || '' %></code>
+              &nbsp;|&nbsp; Format: <code>.<%= job.archive_format %></code>
+            </div>
+          </div>
+
+          <div class="actions-row">
+            <button type="button" class="btn btn-success btn-sm" onclick="RemotePanel.runJob(<%= job.id %>)" <%= job.running ? 'disabled' : '' %>>
+              <%- include('partials/icon', { name: 'play' }) %>
+              <span>Run Now</span>
+            </button>
+            <a href="/remotes/<%= encodeURIComponent(remoteName) %>/jobs/<%= job.id %>" class="btn btn-sm">
+              Logs &amp; Files
+            </a>
+            <button type="button" class="btn btn-sm" onclick="RemotePanel.openEditJob(<%= job.id %>)">
+              Edit
+            </button>
+            <button type="button" class="btn btn-sm" onclick="RemotePanel.toggleJob(<%= job.id %>)">
+              <%= job.enabled ? 'Pause' : 'Enable' %>
+            </button>
+            <button type="button" class="btn btn-danger btn-sm" onclick="RemotePanel.deleteJob(<%= job.id %>, '<%= job.name.replace(/'/g, "\\'") %>')">
+              Delete
+            </button>
+          </div>
+        </div>
+
+        <div class="job-meta-grid">
+          <div>
+            <div class="meta-label">Source Directories</div>
+            <div class="mono" style="font-size: 12px;">
+              <% job.source_dirs.forEach((d) => { %>
+                <div><%= d %></div>
+              <% }) %>
+            </div>
+          </div>
+          <div>
+            <div class="meta-label">Schedule</div>
+            <div><strong><%= job.schedule_summary %></strong></div>
+            <div class="help-text mono">Cron: <%= job.cron_expression %></div>
+            <div class="help-text">
+              Next: <%= job.next_run_at ? new Date(job.next_run_at).toLocaleString() : 'Paused' %>
+            </div>
+          </div>
+          <div>
+            <div class="meta-label">Retention Policy</div>
+            <div>
+              <% if (job.retention_count > 0) { %>
+                Keep latest <strong><%= job.retention_count %></strong> backup(s)
+              <% } else { %>
+                Keep <strong>All</strong> backups (Unlimited)
+              <% } %>
+            </div>
+            <div class="help-text">Old backups deleted only after upload succeeds</div>
+          </div>
+          <div>
+            <div class="meta-label">Last Run</div>
+            <div><%= job.last_run_at ? new Date(job.last_run_at).toLocaleString() : 'Never' %></div>
+          </div>
+        </div>
+      </div>
+    <% }) %>
+  <% } %>
+</div>
+
+<% if (recentRuns.length > 0) { %>
+  <div class="card" style="margin-top: 24px;">
+    <div class="card-header">
+      <h2 class="card-title">Recent Runs on <%= remoteName %></h2>
+      <a href="/logs?remote=<%= encodeURIComponent(remoteName) %>" class="btn btn-sm">Filter in Logs</a>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Started</th>
+            <th>Job</th>
+            <th>Archive Created</th>
+            <th>Size</th>
+            <th>Retention Cleaned</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% recentRuns.forEach((run) => {
+            let deleted = [];
+            try { deleted = JSON.parse(run.deleted_old_files || '[]'); } catch {}
+          %>
+            <tr>
+              <td><%= new Date(run.started_at).toLocaleString() %></td>
+              <td><a href="/remotes/<%= encodeURIComponent(remoteName) %>/jobs/<%= run.job_id %>"><%= run.job_name %></a></td>
+              <td class="mono"><%= run.archive_name || '—' %></td>
+              <td><%= run.archive_size_bytes ? (run.archive_size_bytes / (1024 * 1024)).toFixed(2) + ' MB' : '—' %></td>
+              <td><%= deleted.length > 0 ? deleted.length + ' old deleted' : '—' %></td>
+              <td>
+                <% if (run.status === 'success') { %>
+                  <span class="badge badge-success">Success</span>
+                <% } else if (run.status === 'running') { %>
+                  <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
+                <% } else { %>
+                  <span class="badge badge-danger" title="<%= run.error_message || '' %>">Failed</span>
+                <% } %>
+              </td>
+              <td><a href="/remotes/<%= encodeURIComponent(remoteName) %>/jobs/<%= run.job_id %>" class="btn btn-sm">Details</a></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+<% } %>
+
+<!-- Create / Edit Job Modal -->
+<div class="modal-backdrop" id="job-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="job-modal-title">Create Automated Backup</h3>
+      <button type="button" class="close-btn" aria-label="Close" onclick="RemotePanel.closeJobModal()"><%- include('partials/icon', { name: 'x' }) %></button>
+    </div>
+    <div class="modal-body">
+      <div id="job-form-error" class="alert alert-danger" style="display: none;"></div>
+      <form id="job-form">
+        <input type="hidden" id="edit-job-id" value="" />
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="job-name">Backup Name (Archive Prefix)</label>
+            <input type="text" id="job-name" required value="Automated Backup" placeholder="Automated Backup" />
+            <span class="help-text">Used in the uploaded tar filename.</span>
+          </div>
+
+          <div class="form-group">
+            <label for="job-format">Archive Format</label>
+            <select id="job-format">
+              <option value="tar.gz">.tar.gz (Compressed Tar — Recommended)</option>
+              <option value="tar">.tar (Uncompressed Tar)</option>
+            </select>
+          </div>
+
+          <div class="form-group full">
+            <label>Source Directories on Machine</label>
+            <div class="input-row">
+              <input type="text" id="manual-dir-input" placeholder="/var/www/mysite" />
+              <button type="button" class="btn btn-sm" id="add-manual-dir-btn" style="flex-shrink: 0;">
+                <%- include('partials/icon', { name: 'plus' }) %>
+                <span>Add Path</span>
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" id="open-fs-browser-btn" style="flex-shrink: 0;">
+                <%- include('partials/icon', { name: 'folder' }) %>
+                <span>Browse Machine Directories</span>
+              </button>
+            </div>
+            <div id="selected-dirs-list" class="dir-chips"></div>
+          </div>
+
+          <div class="form-group">
+            <label for="remote-dest">Remote Destination Folder (on <%= remoteName %>:)</label>
+            <div class="input-row">
+              <input type="text" id="remote-dest" placeholder="backups/ubuntu-server" />
+              <button type="button" class="btn btn-sm" id="open-remote-browser-btn" style="flex-shrink: 0;">
+                <%- include('partials/icon', { name: 'cloud' }) %>
+                <span>Browse</span>
+              </button>
+            </div>
+            <span class="help-text">Leave empty for root of remote, or specify e.g. <code>backups/web</code>.</span>
+          </div>
+
+          <div class="form-group">
+            <label for="retention-count">Retention: Keep Latest Backups</label>
+            <input type="number" id="retention-count" min="0" max="365" value="3" required />
+            <span class="help-text">e.g. <code>3</code> keeps newest 3 on remote &amp; deletes 4th oldest <strong>after</strong> upload succeeds. <code>0</code> = keep all.</span>
+          </div>
+
+          <div class="form-group full">
+            <label for="exclude-patterns">Exclude Patterns (optional, comma or newline separated)</label>
+            <input type="text" id="exclude-patterns" placeholder="node_modules/**, .git/**, *.log, tmp/**" />
+          </div>
+        </div>
+
+        <div class="preview-box" style="margin-bottom: 16px;">
+          <div class="meta-label">Uploaded Archive Filename Preview</div>
+          <div class="mono" id="archive-name-preview" style="color: #93c5fd;">
+            Automated Backup (dir) 2026-12-14_22-45-00.tar.gz
+          </div>
+        </div>
+
+        <div class="card" style="padding: 14px; background: #0d1526;">
+          <div class="form-grid" style="margin-bottom: 0;">
+            <div class="form-group">
+              <label for="schedule-mode">Schedule Frequency</label>
+              <select id="schedule-mode">
+                <option value="minutes">Every N Minutes</option>
+                <option value="hourly" selected>Every Hour / N Hours</option>
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="custom">Custom Cron Expression</option>
+              </select>
+            </div>
+
+            <div class="form-group" style="justify-content: flex-end;">
+              <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; margin-bottom: 8px;">
+                <input type="checkbox" id="job-enabled" checked style="width: auto;" />
+                <span>Schedule Enabled (runs automatically)</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Dynamic Schedule Controls -->
+          <div id="schedule-controls"></div>
+
+          <div class="preview-box" style="margin-top: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <span class="meta-label">Schedule Preview (<%= timezone %>)</span>
+              <code id="cron-expr-badge" class="mono" style="color: #a5b4fc;">0 * * * *</code>
+            </div>
+            <div id="cron-next-runs" class="help-text" style="margin-top: 6px;">Loading next run times...</div>
+          </div>
+        </div>
+      </form>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn" onclick="RemotePanel.closeJobModal()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="save-job-btn">Save Automated Backup</button>
+    </div>
+  </div>
+</div>
+
+<!-- Machine Filesystem Browser Modal -->
+<div class="modal-backdrop" id="fs-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Browse Server Directories</h3>
+      <button type="button" class="close-btn" aria-label="Close" onclick="RemotePanel.closeFsModal()"><%- include('partials/icon', { name: 'x' }) %></button>
+    </div>
+    <div class="modal-body">
+      <div class="fs-roots" id="fs-roots"></div>
+
+      <div class="input-row" style="margin-bottom: 10px;">
+        <button type="button" class="btn btn-sm" id="fs-up-btn">
+          <%- include('partials/icon', { name: 'arrowUp' }) %>
+          <span>Up</span>
+        </button>
+        <input type="text" id="fs-current-path" class="mono" />
+        <button type="button" class="btn btn-sm" id="fs-go-btn">Go</button>
+        <button type="button" class="btn btn-success btn-sm" id="fs-select-current-btn" style="flex-shrink: 0;">
+          <%- include('partials/icon', { name: 'check' }) %>
+          <span>Select Current Folder</span>
+        </button>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+        <label style="display: inline-flex; align-items: center; gap: 6px; font-weight: 500; cursor: pointer;">
+          <input type="checkbox" id="fs-show-hidden" style="width: auto;" />
+          <span>Show hidden folders (.dot)</span>
+        </label>
+        <span class="help-text">Click a folder name to open it, or click <strong>+ Select</strong> to add it to your backup.</span>
+      </div>
+
+      <div id="fs-error" class="alert alert-danger" style="display: none;"></div>
+      <div class="fs-list" id="fs-list"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" onclick="RemotePanel.closeFsModal()">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- Remote Folder Browser Modal -->
+<div class="modal-backdrop" id="remote-fs-modal">
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <h3>Browse Folders on <%= remoteName %>:</h3>
+      <button type="button" class="close-btn" aria-label="Close" onclick="RemotePanel.closeRemoteFsModal()"><%- include('partials/icon', { name: 'x' }) %></button>
+    </div>
+    <div class="modal-body">
+      <div class="input-row" style="margin-bottom: 10px;">
+        <button type="button" class="btn btn-sm" id="rfs-up-btn">
+          <%- include('partials/icon', { name: 'arrowUp' }) %>
+          <span>Up</span>
+        </button>
+        <input type="text" id="rfs-current-path" class="mono" placeholder="(root)" />
+        <button type="button" class="btn btn-success btn-sm" id="rfs-use-current-btn">Use This Folder</button>
+      </div>
+      <div id="rfs-error" class="alert alert-danger" style="display: none;"></div>
+      <div class="fs-list" id="rfs-list"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn" onclick="RemotePanel.closeRemoteFsModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  window.__REMOTE_NAME__ = <%- JSON.stringify(remoteName) %>;
+  window.__INITIAL_JOBS__ = <%- JSON.stringify(jobs) %>;
+</script>
+<%- include('partials/footer') %>
+<script src="/public/js/remote-detail.js"></script>

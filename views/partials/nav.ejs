@@ -1,0 +1,39 @@
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">RB</div>
+      <div>
+        <div class="brand-title">rclone Backup</div>
+        <div class="brand-sub">Ubuntu Automated Panel</div>
+      </div>
+    </div>
+
+    <nav class="nav-links">
+      <a href="/remotes" class="nav-link <%= activeNav === 'remotes' ? 'active' : '' %>">
+        <%- include('icon', { name: 'cloud' }) %>
+        <span>rclone Remotes</span>
+      </a>
+      <a href="/logs" class="nav-link <%= activeNav === 'logs' ? 'active' : '' %>">
+        <%- include('icon', { name: 'logs' }) %>
+        <span>Backup Logs</span>
+      </a>
+      <a href="/settings" class="nav-link <%= activeNav === 'settings' ? 'active' : '' %>">
+        <%- include('icon', { name: 'settings' }) %>
+        <span>Settings &amp; Users</span>
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="user-pill">
+        <div>
+          <div class="user-name"><%= user ? user.username : 'admin' %></div>
+          <div class="user-role"><%= user ? user.role : 'admin' %></div>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" onclick="RBP.logout()">
+          <%- include('icon', { name: 'logout' }) %>
+          <span>Logout</span>
+        </button>
+      </div>
+    </div>
+  </aside>
+  <main class="main-content">

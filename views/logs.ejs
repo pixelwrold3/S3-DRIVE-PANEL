@@ -1,0 +1,105 @@
+<%- include('partials/head', { title }) %>
+<%- include('partials/nav', { activeNav, user }) %>
+
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Backup Run Logs</h1>
+    <p class="page-subtitle">Inspect every scheduled and manual tar archive upload and retention cleanup across all remotes.</p>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom: 18px;">
+  <form method="GET" action="/logs" class="actions-row">
+    <div style="min-width: 190px;">
+      <select name="remote">
+        <option value="">All Remotes</option>
+        <% remoteNames.forEach((rn) => { %>
+          <option value="<%= rn %>" <%= filters.remote === rn ? 'selected' : '' %>><%= rn %></option>
+        <% }) %>
+      </select>
+    </div>
+    <div style="min-width: 160px;">
+      <select name="status">
+        <option value="">All Statuses</option>
+        <option value="success" <%= filters.status === 'success' ? 'selected' : '' %>>Success</option>
+        <option value="failed" <%= filters.status === 'failed' ? 'selected' : '' %>>Failed</option>
+        <option value="running" <%= filters.status === 'running' ? 'selected' : '' %>>Running</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary">Filter</button>
+    <a href="/logs" class="btn">Reset</a>
+  </form>
+</div>
+
+<div class="card">
+  <% if (runs.length === 0) { %>
+    <p class="page-subtitle">No backup runs match the current filter.</p>
+  <% } else { %>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Run</th>
+            <th>Started</th>
+            <th>Remote</th>
+            <th>Job</th>
+            <th>Trigger</th>
+            <th>Archive</th>
+            <th>Size</th>
+            <th>Retention Deleted</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% runs.forEach((run) => {
+            let deleted = [];
+            try { deleted = JSON.parse(run.deleted_old_files || '[]'); } catch {}
+          %>
+            <tr>
+              <td>#<%= run.id %></td>
+              <td><%= new Date(run.started_at).toLocaleString() %></td>
+              <td><a href="/remotes/<%= encodeURIComponent(run.remote_name) %>"><%= run.remote_name %></a></td>
+              <td><a href="/remotes/<%= encodeURIComponent(run.remote_name) %>/jobs/<%= run.job_id %>"><%= run.job_name %></a></td>
+              <td><span class="badge badge-muted"><%= run.trigger_type %></span></td>
+              <td class="mono"><%= run.archive_name || '—' %></td>
+              <td><%= run.archive_size_bytes ? (run.archive_size_bytes / (1024 * 1024)).toFixed(2) + ' MB' : '—' %></td>
+              <td><%= deleted.length > 0 ? deleted.length + ' old file(s)' : '—' %></td>
+              <td>
+                <% if (run.status === 'success') { %>
+                  <span class="badge badge-success">Success</span>
+                <% } else if (run.status === 'running') { %>
+                  <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
+                <% } else { %>
+                  <span class="badge badge-danger" title="<%= run.error_message || '' %>">Failed</span>
+                <% } %>
+              </td>
+              <td>
+                <button type="button" class="btn btn-sm" onclick="LogsViewer.open(<%= run.id %>)">View Output</button>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</div>
+
+<div class="modal-backdrop" id="log-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="log-modal-title">Run Log</h3>
+      <button type="button" class="close-btn" aria-label="Close" onclick="LogsViewer.close()"><%- include('partials/icon', { name: 'x' }) %></button>
+    </div>
+    <div class="modal-body">
+      <div id="log-modal-meta" class="help-text" style="margin-bottom: 10px;"></div>
+      <pre class="log-terminal" id="log-modal-body"></pre>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" onclick="LogsViewer.close()">Close</button>
+    </div>
+  </div>
+</div>
+
+<%- include('partials/footer') %>
+<script src="/public/js/logs.js"></script>
