@@ -90,6 +90,11 @@ elif cmd == "deletefile":
     sys.stderr.write("File not found\\n")
     sys.exit(1)
 
+elif cmd == "mkdir":
+    target = resolve_target(args[1])
+    os.makedirs(target, exist_ok=True)
+    sys.exit(0)
+
 elif cmd == "purge":
     target = resolve_target(args[1])
     if os.path.isdir(target):

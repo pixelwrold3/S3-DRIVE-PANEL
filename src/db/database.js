@@ -101,6 +101,11 @@ class DatabaseManager {
       CREATE INDEX IF NOT EXISTS idx_runs_job ON backup_runs(job_id, started_at DESC);
       CREATE INDEX IF NOT EXISTS idx_runs_started ON backup_runs(started_at DESC);
       CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+      CREATE TABLE IF NOT EXISTS app_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
     `);
 
     const jobCols = this.all('PRAGMA table_info(backup_jobs)').map((c) => c.name);
@@ -109,6 +114,17 @@ class DatabaseManager {
     }
     if (!jobCols.includes('max_part_size_mb')) {
       this.db.run('ALTER TABLE backup_jobs ADD COLUMN max_part_size_mb INTEGER NOT NULL DEFAULT 1200');
+    }
+
+    const migratedSnap = this.get('SELECT value FROM app_meta WHERE key = ?', [
+      'default_snapshot_folders_v1',
+    ]);
+    if (!migratedSnap) {
+      this.db.run("UPDATE backup_jobs SET backup_mode = 'snapshot_folders' WHERE backup_mode = 'single'");
+      this.db.run('INSERT INTO app_meta (key, value) VALUES (?, ?)', [
+        'default_snapshot_folders_v1',
+        new Date().toISOString(),
+      ]);
     }
   }
 

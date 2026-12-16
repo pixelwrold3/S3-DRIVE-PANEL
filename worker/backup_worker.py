@@ -500,6 +500,16 @@ def parse_timestamp_from_name(filename):
         return None
 
 
+def ensure_remote_folder(rclone_bin, rclone_config, remote_name, subpath):
+    target = build_remote_target(remote_name, subpath)
+    cmd = build_rclone_cmd(rclone_bin, rclone_config, ["mkdir", target])
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode != 0:
+        err_text = sanitize_rclone_line(proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}")
+        raise RuntimeError(f"Failed creating remote folder '{target}': {err_text}")
+    return target
+
+
 def purge_remote_folder(rclone_bin, rclone_config, remote_name, subpath):
     target = build_remote_target(remote_name, subpath)
     cmd = build_rclone_cmd(rclone_bin, rclone_config, ["purge", target])
@@ -857,13 +867,17 @@ def execute_snapshot_folders_backup(cfg):
     total_size_bytes = 0
     deleted_old_folders = []
     uploaded_any = False
+    folder_created = False
 
     try:
         units = collect_snapshot_units(source_dirs, exclude_patterns, temp_dir)
         if not units:
             raise RuntimeError("No subdirectories or files found inside selected source directories")
 
-        log(f"Snapshot mode: creating folder '{snapshot_folder}' with {len(units)} item(s) (max part size: {max_part_size_mb or 'unlimited'} MB)")
+        emit("stage", stage="preparing", message=f"Creating snapshot folder on remote: {remote_snapshot_target}")
+        ensure_remote_folder(rclone_bin, rclone_config, remote_name, snapshot_remote_dest)
+        folder_created = True
+        log(f"Created remote snapshot folder: {remote_snapshot_target} ({len(units)} item(s), max part size: {max_part_size_mb or 'unlimited'} MB)")
 
         for idx, unit in enumerate(units, start=1):
             unit_name = unit["name"]
@@ -949,7 +963,7 @@ def execute_snapshot_folders_backup(cfg):
 
     except Exception as exc:
         log(f"Snapshot backup failed: {exc}", level="error")
-        if uploaded_any:
+        if uploaded_any or folder_created:
             log(f"Cleaning up incomplete snapshot folder on remote: {snapshot_folder}", level="warn")
             purge_remote_folder(rclone_bin, rclone_config, remote_name, snapshot_remote_dest)
         emit(

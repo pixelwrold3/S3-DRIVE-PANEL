@@ -42,7 +42,7 @@ window.RemotePanel = (() => {
   function updateArchivePreview() {
     const rawName = (jobNameEl.value || 'Automated Backup').trim();
     const fmt = jobFormatEl.value === 'tar' ? '.tar' : '.tar.gz';
-    const mode = backupModeEl ? backupModeEl.value : 'single';
+    const mode = backupModeEl ? backupModeEl.value : 'snapshot_folders';
     let dirLabel = 'dir';
     if (selectedDirs.length === 1) {
       dirLabel = getDirBaseName(selectedDirs[0]);
@@ -280,7 +280,7 @@ window.RemotePanel = (() => {
     jobFormErrorEl.style.display = 'none';
     jobNameEl.value = job.name;
     jobFormatEl.value = job.archive_format || 'tar.gz';
-    if (backupModeEl) backupModeEl.value = job.backup_mode || 'single';
+    if (backupModeEl) backupModeEl.value = job.backup_mode || 'snapshot_folders';
     if (maxPartSizeEl) maxPartSizeEl.value = String(job.max_part_size_mb ?? 1200);
     remoteDestEl.value = job.remote_dest || '';
     retentionEl.value = String(job.retention_count ?? 3);
@@ -314,7 +314,7 @@ window.RemotePanel = (() => {
         source_dirs: selectedDirs,
         remote_dest: remoteDestEl.value.trim(),
         archive_format: jobFormatEl.value,
-        backup_mode: backupModeEl ? backupModeEl.value : 'single',
+        backup_mode: backupModeEl ? backupModeEl.value : 'snapshot_folders',
         max_part_size_mb: maxPartSizeEl ? parseInt(maxPartSizeEl.value || '1200', 10) : 1200,
         exclude_patterns: excludesEl.value,
         retention_count: parseInt(retentionEl.value, 10),

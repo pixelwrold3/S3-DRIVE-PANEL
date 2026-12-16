@@ -375,3 +375,40 @@ async function waitForRunCompletion(runId, cookieHeader, maxAttempts = 120) {
   assert.equal(afterLogoutPage.status, 302);
   assert.ok((afterLogoutPage.headers.get('location') || '').startsWith('/login'));
 });
+
+test('Legacy single-mode jobs are migrated once to snapshot_folders without blocking future explicit single jobs', async () => {
+  const { DatabaseManager } = require('../src/db/database');
+  const legacyDbPath = path.join(tmpTestDir, 'legacy_migration.db');
+
+  // Create a pre-migration database holding a legacy 'single' job and no app_meta flag
+  const mgr1 = new DatabaseManager(legacyDbPath);
+  await mgr1.init({ adminUsername: 'admin', adminPassword: 'TestPassword123!' });
+  const now = new Date().toISOString();
+  mgr1.run('DELETE FROM app_meta WHERE key = ?', ['default_snapshot_folders_v1']);
+  mgr1.run(
+    `INSERT INTO backup_jobs (remote_name, name, source_dirs, remote_dest, archive_format, backup_mode, max_part_size_mb, exclude_patterns, schedule_mode, schedule_config, cron_expression, retention_count, enabled, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'single', 1200, '[]', 'hourly', '{}', '0 * * * *', 3, 1, ?, ?)`,
+    ['gdrive-test', 'Legacy Job', JSON.stringify([sampleSrcDir]), 'backups', 'tar.gz', now, now]
+  );
+  mgr1.close();
+
+  // Re-opening upgrades the legacy job once to snapshot_folders
+  const mgr2 = new DatabaseManager(legacyDbPath);
+  await mgr2.init({ adminUsername: 'admin', adminPassword: 'TestPassword123!' });
+  const upgraded = mgr2.get('SELECT backup_mode FROM backup_jobs WHERE name = ?', ['Legacy Job']);
+  assert.equal(upgraded.backup_mode, 'snapshot_folders');
+
+  // Explicit single jobs saved after migration stay single across future restarts
+  mgr2.run(
+    `INSERT INTO backup_jobs (remote_name, name, source_dirs, remote_dest, archive_format, backup_mode, max_part_size_mb, exclude_patterns, schedule_mode, schedule_config, cron_expression, retention_count, enabled, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'single', 1200, '[]', 'hourly', '{}', '0 * * * *', 3, 1, ?, ?)`,
+    ['gdrive-test', 'Explicit Single Job', JSON.stringify([sampleSrcDir]), 'backups', 'tar.gz', now, now]
+  );
+  mgr2.close();
+
+  const mgr3 = new DatabaseManager(legacyDbPath);
+  await mgr3.init({ adminUsername: 'admin', adminPassword: 'TestPassword123!' });
+  const explicitSingle = mgr3.get('SELECT backup_mode FROM backup_jobs WHERE name = ?', ['Explicit Single Job']);
+  assert.equal(explicitSingle.backup_mode, 'single');
+  mgr3.close();
+});
