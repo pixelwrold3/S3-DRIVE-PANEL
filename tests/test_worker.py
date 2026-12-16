@@ -52,6 +52,7 @@ if cmd == "copyto":
 elif cmd == "lsjson":
     target = resolve_target(args[1])
     files_only = "--files-only" in args
+    dirs_only = "--dirs-only" in args
     items = []
     if os.path.isfile(target):
         st = os.stat(target)
@@ -67,6 +68,8 @@ elif cmd == "lsjson":
             full = os.path.join(target, entry)
             is_dir = os.path.isdir(full)
             if files_only and is_dir:
+                continue
+            if dirs_only and not is_dir:
                 continue
             st = os.stat(full)
             items.append({{
@@ -85,6 +88,14 @@ elif cmd == "deletefile":
         os.remove(target)
         sys.exit(0)
     sys.stderr.write("File not found\\n")
+    sys.exit(1)
+
+elif cmd == "purge":
+    target = resolve_target(args[1])
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+        sys.exit(0)
+    sys.stderr.write("Dir not found\\n")
     sys.exit(1)
 
 sys.exit(0)
@@ -232,6 +243,118 @@ class BackupWorkerTests(unittest.TestCase):
 
         remaining = sorted(os.listdir(dest_folder))
         self.assertEqual(remaining, sorted(existing))
+        self.assertEqual(os.listdir(self.temp_dir), [])
+
+    def test_vanished_live_file_is_skipped_without_failing_archive(self):
+        out_tar = os.path.join(self.temp_dir, "live.tar.gz")
+        missing_path = os.path.join(self.src_dir, "vanished_region.mca")
+        with tarfile.open(out_tar, "w:gz") as tf:
+            ok_real = backup_worker._safe_add_file(
+                tf, os.path.join(self.src_dir, "index.html"), "mysite/index.html"
+            )
+            ok_missing = backup_worker._safe_add_file(
+                tf, missing_path, "mysite/vanished_region.mca"
+            )
+            self.assertTrue(ok_real)
+            self.assertFalse(ok_missing)
+
+        with tarfile.open(out_tar, "r:gz") as tf:
+            names = tf.getnames()
+        self.assertEqual(names, ["mysite/index.html"])
+
+    def test_fixed_size_stream_pads_shrunk_file(self):
+        import io
+        raw = io.BytesIO(b"abc")
+        stream = backup_worker._FixedSizeStream(raw, 6, "live.dat")
+        chunk = stream.read(10)
+        self.assertEqual(chunk, b"abc\x00\x00\x00")
+        self.assertEqual(stream.read(5), b"")
+
+    def test_drive_upload_flags_and_html_sanitization(self):
+        drive_flags = backup_worker.build_upload_flags({"remote_type": "drive"})
+        self.assertIn("--drive-chunk-size", drive_flags)
+        self.assertIn("128M", drive_flags)
+        self.assertIn("--tpslimit", drive_flags)
+        self.assertIn("2", drive_flags)
+
+        s3_flags = backup_worker.build_upload_flags({"remote_type": "s3"})
+        self.assertNotIn("--drive-chunk-size", s3_flags)
+
+        raw_429 = "<3>ERROR : file.tar.gz: Failed to copy: googleapi: got HTTP response code 429 with body: <html><body>We're sorry... automated queries</body></html>"
+        cleaned = backup_worker.sanitize_rclone_line(raw_429)
+        self.assertNotIn("<html>", cleaned)
+        self.assertIn("429", cleaned)
+
+    def test_snapshot_folders_mode_per_server_tar_split_and_retention(self):
+        rclone_bin = create_fake_rclone(self.bin_dir, self.remote_root, fail_upload=False)
+
+        volumes_dir = os.path.join(self.test_root, "volumes")
+        srv_a = os.path.join(volumes_dir, "srv-uuid-1111")
+        srv_b = os.path.join(volumes_dir, "srv-uuid-2222")
+        os.makedirs(os.path.join(srv_a, "plugins"), exist_ok=True)
+        os.makedirs(os.path.join(srv_b, "world"), exist_ok=True)
+
+        with open(os.path.join(srv_a, "plugins", "config.yml"), "w", encoding="utf-8") as fh:
+            fh.write("enabled: true\n")
+        # Create ~2.5 MB incompressible random data in srv_b so it splits at 1 MB part limit
+        with open(os.path.join(srv_b, "world", "region.bin"), "wb") as fh:
+            fh.write(os.urandom(2500 * 1024))
+
+        dest_folder = os.path.join(self.remote_root, "backups")
+        os.makedirs(dest_folder, exist_ok=True)
+        old_snapshots = [
+            "Automated Backup (volumes) 2026-12-10_01-00-00",
+            "Automated Backup (volumes) 2026-12-11_01-00-00",
+            "Automated Backup (volumes) 2026-12-12_01-00-00",
+        ]
+        for snap in old_snapshots:
+            os.makedirs(os.path.join(dest_folder, snap, "srv-uuid-1111"), exist_ok=True)
+            with open(os.path.join(dest_folder, snap, "srv-uuid-1111", "srv-uuid-1111.tar.gz"), "wb") as fh:
+                fh.write(b"old-snap")
+
+        cfg = {
+            "job_id": 10,
+            "job_name": "Automated Backup",
+            "remote_name": "gdrive",
+            "remote_type": "drive",
+            "remote_dest": "backups",
+            "source_dirs": [volumes_dir],
+            "archive_format": "tar.gz",
+            "backup_mode": "snapshot_folders",
+            "max_part_size_mb": 1,  # 1 MB threshold to force split on srv_b only
+            "rclone_part_cooldown_sec": 0,
+            "exclude_patterns": [],
+            "retention_count": 3,
+            "temp_dir": self.temp_dir,
+            "rclone_bin": rclone_bin,
+            "rclone_config": "",
+            "known_job_archives": old_snapshots,
+        }
+
+        rc = backup_worker.execute_backup(cfg)
+        self.assertEqual(rc, 0)
+
+        snaps = sorted(os.listdir(dest_folder))
+        self.assertEqual(len(snaps), 3)
+        self.assertNotIn("Automated Backup (volumes) 2026-12-10_01-00-00", snaps)
+        self.assertIn("Automated Backup (volumes) 2026-12-11_01-00-00", snaps)
+        self.assertIn("Automated Backup (volumes) 2026-12-12_01-00-00", snaps)
+
+        newest_snap = snaps[-1]
+        snap_path = os.path.join(dest_folder, newest_snap)
+        self.assertEqual(sorted(os.listdir(snap_path)), ["srv-uuid-1111", "srv-uuid-2222"])
+
+        # srv-uuid-1111 stayed as 1 tar.gz (did NOT split plugins separately)
+        srv_a_files = os.listdir(os.path.join(snap_path, "srv-uuid-1111"))
+        self.assertEqual(srv_a_files, ["srv-uuid-1111.tar.gz"])
+        with tarfile.open(os.path.join(snap_path, "srv-uuid-1111", "srv-uuid-1111.tar.gz"), "r:gz") as tf:
+            self.assertIn("srv-uuid-1111/plugins/config.yml", tf.getnames())
+
+        # srv-uuid-2222 was split into >= 2 parts + RESTORE.txt inside srv-uuid-2222/
+        srv_b_files = sorted(os.listdir(os.path.join(snap_path, "srv-uuid-2222")))
+        self.assertIn("RESTORE.txt", srv_b_files)
+        part_files = [f for f in srv_b_files if ".part" in f]
+        self.assertGreaterEqual(len(part_files), 2)
         self.assertEqual(os.listdir(self.temp_dir), [])
 
 

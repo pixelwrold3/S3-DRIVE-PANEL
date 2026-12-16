@@ -74,6 +74,12 @@ elif cmd == "deletefile":
         os.remove(target)
     else:
         sys.exit(1)
+elif cmd == "purge":
+    target = resolve_target(args[1])
+    if os.path.isdir(target):
+        shutil.rmtree(target)
+    else:
+        sys.exit(1)
 `
 );
 
@@ -93,6 +99,7 @@ process.env.DATA_DIR = path.join(tmpTestDir, 'data');
 process.env.TEMP_DIR = path.join(tmpTestDir, 'stage');
 process.env.RCLONE_BIN = fakeRcloneBin;
 process.env.PYTHON_BIN = pythonCmd;
+process.env.RCLONE_PART_COOLDOWN_SEC = '0';
 process.env.ADMIN_USERNAME = 'admin';
 process.env.ADMIN_PASSWORD = 'TestPassword123!';
 process.env.SESSION_SECRET = 'test-session-secret-0123456789';
@@ -268,7 +275,57 @@ test('Login, session protection, remote discovery, directory browser, job CRUD, 
   const remoteFilesJson = await remoteFilesRes.json();
   assert.ok(remoteFilesJson.files.some((f) => f.name === runRecord.archive_name));
 
-  // 10. Logout invalidates session cookie
+  // 10. Create & run a snapshot_folders backup job
+  const snapSrcDir = path.join(tmpTestDir, 'volumes_sample');
+  fs.mkdirSync(path.join(snapSrcDir, 'server-alpha'), { recursive: true });
+  fs.writeFileSync(path.join(snapSrcDir, 'server-alpha', 'world.txt'), 'chunk-data');
+
+  const createSnapJobRes = await fetch(`${baseUrl}/api/remotes/gdrive-test/jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookieHeader },
+    body: JSON.stringify({
+      name: 'Automated Backup',
+      source_dirs: [snapSrcDir],
+      remote_dest: 'backups',
+      archive_format: 'tar.gz',
+      backup_mode: 'snapshot_folders',
+      max_part_size_mb: 1200,
+      exclude_patterns: [],
+      retention_count: 3,
+      schedule_mode: 'hourly',
+      schedule_config: { everyHours: 1, minute: 0 },
+      enabled: true,
+    }),
+  });
+  assert.equal(createSnapJobRes.status, 201);
+  const { job: snapJob } = await createSnapJobRes.json();
+  assert.equal(snapJob.backup_mode, 'snapshot_folders');
+  assert.equal(snapJob.max_part_size_mb, 1200);
+
+  const runSnapRes = await fetch(`${baseUrl}/api/jobs/${snapJob.id}/run`, {
+    method: 'POST',
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(runSnapRes.status, 202);
+  const { runId: snapRunId } = await runSnapRes.json();
+
+  let snapRunRecord = null;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 150));
+    const check = await fetch(`${baseUrl}/api/runs/${snapRunId}`, {
+      headers: { Cookie: cookieHeader },
+    });
+    const body = await check.json();
+    if (body.run.status !== 'running') {
+      snapRunRecord = body.run;
+      break;
+    }
+  }
+  assert.ok(snapRunRecord, 'Snapshot run did not complete in time');
+  assert.equal(snapRunRecord.status, 'success', `Snapshot run failed: ${snapRunRecord.error_message}`);
+  assert.match(snapRunRecord.archive_name, /^Automated Backup \(volumes_sample\) \d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/);
+
+  // 11. Logout invalidates session cookie
   const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
     method: 'POST',
     headers: { Cookie: cookieHeader },

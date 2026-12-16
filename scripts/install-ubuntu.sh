@@ -6,7 +6,8 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVICE_NAME="rclone-backup-panel"
-SERVICE_USER="${SUDO_USER:-$(whoami)}"
+DIR_OWNER="$(stat -c '%U' "$APP_DIR" 2>/dev/null || whoami)"
+SERVICE_USER="${SERVICE_USER:-$DIR_OWNER}"
 
 echo "=== rclone Backup Panel — Ubuntu 24.04 Installer ==="
 echo "App Directory : $APP_DIR"
@@ -42,7 +43,11 @@ echo "Python version: $(python3 --version)"
 echo "rclone version: $(rclone version | head -n 1)"
 
 cd "$APP_DIR"
-sudo -u "$SERVICE_USER" npm install --omit=dev
+if [[ "$SERVICE_USER" == "root" ]]; then
+  npm install --omit=dev
+else
+  sudo -u "$SERVICE_USER" npm install --omit=dev
+fi
 
 if [[ ! -f "$APP_DIR/.env" ]]; then
   SECRET="$(openssl rand -hex 32)"

@@ -198,19 +198,22 @@ async function listRemoteDirs(remoteName, subpath = '') {
 
 async function listRemoteFiles(remoteName, subpath = '') {
   const target = buildRemoteTarget(remoteName, subpath);
-  const { stdout } = await runRclone(['lsjson', target, '--files-only'], {
+  const { stdout } = await runRclone(['lsjson', target], {
     timeout: 25000,
   });
   const items = JSON.parse(stdout || '[]');
   return items
-    .filter((item) => !item.IsDir)
     .map((item) => ({
       name: item.Name,
+      isDir: Boolean(item.IsDir),
       size: Number(item.Size || 0),
       modTime: item.ModTime || null,
       mimeType: item.MimeType || null,
     }))
-    .sort((a, b) => String(b.modTime || '').localeCompare(String(a.modTime || '')));
+    .sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      return String(b.modTime || '').localeCompare(String(a.modTime || ''));
+    });
 }
 
 async function deleteRemoteFile(remoteName, subpath, filename) {
@@ -220,6 +223,16 @@ async function deleteRemoteFile(remoteName, subpath, filename) {
   await runRclone(['deletefile', target], { timeout: 20000 });
 }
 
+async function getRemoteType(remoteName) {
+  try {
+    const result = await listRemotes();
+    const found = result.remotes.find((r) => r.name === remoteName);
+    return found ? String(found.type || '').toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
 module.exports = {
   isValidRemoteName,
   normalizeRemoteSubpath,
@@ -227,6 +240,7 @@ module.exports = {
   getRcloneStatus,
   listRemotes,
   getRemoteInfo,
+  getRemoteType,
   listRemoteDirs,
   listRemoteFiles,
   deleteRemoteFile,

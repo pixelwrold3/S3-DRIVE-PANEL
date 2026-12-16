@@ -21,6 +21,8 @@ window.RemotePanel = (() => {
 
   const jobNameEl = document.getElementById('job-name');
   const jobFormatEl = document.getElementById('job-format');
+  const backupModeEl = document.getElementById('backup-mode');
+  const maxPartSizeEl = document.getElementById('max-part-size-mb');
   const remoteDestEl = document.getElementById('remote-dest');
   const retentionEl = document.getElementById('retention-count');
   const excludesEl = document.getElementById('exclude-patterns');
@@ -40,6 +42,7 @@ window.RemotePanel = (() => {
   function updateArchivePreview() {
     const rawName = (jobNameEl.value || 'Automated Backup').trim();
     const fmt = jobFormatEl.value === 'tar' ? '.tar' : '.tar.gz';
+    const mode = backupModeEl ? backupModeEl.value : 'single';
     let dirLabel = 'dir';
     if (selectedDirs.length === 1) {
       dirLabel = getDirBaseName(selectedDirs[0]);
@@ -51,7 +54,11 @@ window.RemotePanel = (() => {
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
     const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
-    document.getElementById('archive-name-preview').textContent = `${rawName} (${dirLabel}) ${stamp}${fmt}`;
+    if (mode === 'snapshot_folders') {
+      document.getElementById('archive-name-preview').textContent = `${rawName} (${dirLabel}) ${stamp}/<subfolder-id>/<subfolder-id>${fmt}`;
+    } else {
+      document.getElementById('archive-name-preview').textContent = `${rawName} (${dirLabel}) ${stamp}${fmt}`;
+    }
   }
 
   function renderSelectedDirs() {
@@ -251,6 +258,8 @@ window.RemotePanel = (() => {
     jobFormErrorEl.style.display = 'none';
     jobNameEl.value = 'Automated Backup';
     jobFormatEl.value = 'tar.gz';
+    if (backupModeEl) backupModeEl.value = 'single';
+    if (maxPartSizeEl) maxPartSizeEl.value = '1200';
     remoteDestEl.value = 'backups';
     retentionEl.value = '3';
     excludesEl.value = 'node_modules/**, .git/**';
@@ -271,6 +280,8 @@ window.RemotePanel = (() => {
     jobFormErrorEl.style.display = 'none';
     jobNameEl.value = job.name;
     jobFormatEl.value = job.archive_format || 'tar.gz';
+    if (backupModeEl) backupModeEl.value = job.backup_mode || 'single';
+    if (maxPartSizeEl) maxPartSizeEl.value = String(job.max_part_size_mb ?? 1200);
     remoteDestEl.value = job.remote_dest || '';
     retentionEl.value = String(job.retention_count ?? 3);
     excludesEl.value = (job.exclude_patterns || []).join(', ');
@@ -303,6 +314,8 @@ window.RemotePanel = (() => {
         source_dirs: selectedDirs,
         remote_dest: remoteDestEl.value.trim(),
         archive_format: jobFormatEl.value,
+        backup_mode: backupModeEl ? backupModeEl.value : 'single',
+        max_part_size_mb: maxPartSizeEl ? parseInt(maxPartSizeEl.value || '1200', 10) : 1200,
         exclude_patterns: excludesEl.value,
         retention_count: parseInt(retentionEl.value, 10),
         schedule_mode: scheduleModeEl.value,
@@ -515,6 +528,7 @@ window.RemotePanel = (() => {
   document.getElementById('save-job-btn')?.addEventListener('click', saveJob);
   jobNameEl?.addEventListener('input', updateArchivePreview);
   jobFormatEl?.addEventListener('change', updateArchivePreview);
+  backupModeEl?.addEventListener('change', updateArchivePreview);
   scheduleModeEl?.addEventListener('change', () => {
     renderScheduleControls(scheduleModeEl.value, {});
   });

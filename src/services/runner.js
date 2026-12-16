@@ -1,6 +1,7 @@
 const { spawn } = require('child_process');
 const config = require('../config');
 const { db } = require('../db/database');
+const rcloneService = require('./rclone');
 
 const runningJobs = new Map(); // jobId -> runId
 
@@ -31,19 +32,19 @@ function getRunningRunId(jobId) {
   return runningJobs.get(Number(jobId)) || null;
 }
 
-function executeJob(jobId, triggerType = 'manual') {
+async function executeJob(jobId, triggerType = 'manual') {
   const numericJobId = Number(jobId);
   if (runningJobs.has(numericJobId)) {
     const err = new Error(`Job #${numericJobId} is already running`);
     err.statusCode = 409;
-    return Promise.reject(err);
+    throw err;
   }
 
   const rawJob = db.get('SELECT * FROM backup_jobs WHERE id = ?', [numericJobId]);
   if (!rawJob) {
     const err = new Error(`Backup job #${numericJobId} not found`);
     err.statusCode = 404;
-    return Promise.reject(err);
+    throw err;
   }
   const job = formatJobRow(rawJob);
 
@@ -78,18 +79,30 @@ function executeJob(jobId, triggerType = 'manual') {
     [startedIso, numericJobId]
   );
 
+  const remoteType = await rcloneService.getRemoteType(job.remote_name);
+
   const payload = {
     job_id: numericJobId,
     job_name: job.name,
     remote_name: job.remote_name,
+    remote_type: remoteType,
     remote_dest: job.remote_dest || '',
     source_dirs: job.source_dirs,
     archive_format: job.archive_format || 'tar.gz',
+    backup_mode: job.backup_mode || 'single',
+    max_part_size_mb: Number(job.max_part_size_mb ?? 1200),
     exclude_patterns: job.exclude_patterns || [],
     retention_count: Number(job.retention_count ?? 3),
     temp_dir: config.tempDir,
     rclone_bin: config.rcloneBin,
     rclone_config: config.rcloneConfig || '',
+    rclone_drive_chunk_size: config.rcloneDriveChunkSize,
+    rclone_tps_limit: config.rcloneTpsLimit,
+    rclone_tps_burst: config.rcloneTpsBurst,
+    rclone_retries: config.rcloneRetries,
+    rclone_retries_sleep: config.rcloneRetriesSleep,
+    rclone_part_cooldown_sec: Number(config.rclonePartCooldownSec ?? 8),
+    rclone_extra_args: config.rcloneExtraArgs,
     known_job_archives: knownJobArchives,
   };
 

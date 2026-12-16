@@ -49,8 +49,15 @@
       </div>
     </div>
     <div>
-      <div class="meta-label">Archive Format &amp; Excludes</div>
-      <div><code>.<%= job.archive_format %></code></div>
+      <div class="meta-label">Mode, Format &amp; Excludes</div>
+      <div>
+        <code>.<%= job.archive_format %></code>
+        &nbsp;|&nbsp;
+        <code><%= job.backup_mode === 'snapshot_folders' ? 'Snapshot Folder' : 'Single Archive' %></code>
+        <% if (job.max_part_size_mb > 0) { %>
+          &nbsp;|&nbsp; Max Part: <code><%= job.max_part_size_mb %> MB</code>
+        <% } %>
+      </div>
       <div class="help-text mono"><%= (job.exclude_patterns || []).join(', ') || 'No excludes' %></div>
     </div>
     <div>

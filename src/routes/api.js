@@ -52,6 +52,14 @@ function validateJobPayload(body) {
   const sourceDirs = fsService.validateSourceDirs(body.source_dirs);
   const remoteDest = rcloneService.normalizeRemoteSubpath(body.remote_dest || '');
   const archiveFormat = body.archive_format === 'tar' ? 'tar' : 'tar.gz';
+  const backupMode = body.backup_mode === 'snapshot_folders' ? 'snapshot_folders' : 'single';
+  const rawPartMb =
+    body.max_part_size_mb === undefined || body.max_part_size_mb === ''
+      ? 1200
+      : parseInt(body.max_part_size_mb, 10);
+  if (Number.isNaN(rawPartMb) || rawPartMb < 0 || rawPartMb > 10240) {
+    throw new Error('Max part size must be between 0 (no split) and 10240 MB');
+  }
   const excludePatterns = parseExcludes(body.exclude_patterns);
 
   const retentionCount = parseInt(body.retention_count, 10);
@@ -70,6 +78,8 @@ function validateJobPayload(body) {
     sourceDirs,
     remoteDest,
     archiveFormat,
+    backupMode,
+    maxPartSizeMb: rawPartMb,
     excludePatterns,
     retentionCount,
     scheduleMode,
@@ -167,15 +177,18 @@ router.post('/remotes/:remoteName/jobs', async (req, res) => {
     const result = db.run(
       `INSERT INTO backup_jobs (
         remote_name, name, source_dirs, remote_dest, archive_format,
+        backup_mode, max_part_size_mb,
         exclude_patterns, schedule_mode, schedule_config, cron_expression,
         retention_count, enabled, last_status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'never', ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'never', ?, ?)`,
       [
         remoteName,
         v.name,
         JSON.stringify(v.sourceDirs),
         v.remoteDest,
         v.archiveFormat,
+        v.backupMode,
+        v.maxPartSizeMb,
         JSON.stringify(v.excludePatterns),
         v.scheduleMode,
         JSON.stringify(v.scheduleConfig),
@@ -221,6 +234,7 @@ router.put('/jobs/:jobId', (req, res) => {
     db.run(
       `UPDATE backup_jobs
        SET name = ?, source_dirs = ?, remote_dest = ?, archive_format = ?,
+           backup_mode = ?, max_part_size_mb = ?,
            exclude_patterns = ?, schedule_mode = ?, schedule_config = ?,
            cron_expression = ?, retention_count = ?, enabled = ?, updated_at = ?
        WHERE id = ?`,
@@ -229,6 +243,8 @@ router.put('/jobs/:jobId', (req, res) => {
         JSON.stringify(v.sourceDirs),
         v.remoteDest,
         v.archiveFormat,
+        v.backupMode,
+        v.maxPartSizeMb,
         JSON.stringify(v.excludePatterns),
         v.scheduleMode,
         JSON.stringify(v.scheduleConfig),

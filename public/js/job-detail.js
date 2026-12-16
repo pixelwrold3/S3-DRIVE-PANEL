@@ -92,8 +92,8 @@ window.JobDetail = (() => {
                 .map(
                   (f) => `
                 <tr>
-                  <td class="mono">${RBP.escapeHtml(f.name)}</td>
-                  <td>${RBP.formatBytes(f.size)}</td>
+                  <td class="mono">${RBP.escapeHtml(f.name)}${f.isDir ? '/ <span class="badge badge-info">Folder</span>' : ''}</td>
+                  <td>${f.isDir ? '—' : RBP.formatBytes(f.size)}</td>
                   <td>${RBP.formatDate(f.modTime)}</td>
                 </tr>`
                 )
