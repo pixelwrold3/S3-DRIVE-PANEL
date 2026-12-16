@@ -408,6 +408,16 @@ code, pre, .mono {
   border-color: rgba(248, 113, 113, 0.65);
 }
 
+.btn-warning {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fcd34d;
+}
+.btn-warning:hover {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(251, 191, 36, 0.7);
+}
+
 .btn-ghost {
   background: transparent;
   border-color: var(--border);

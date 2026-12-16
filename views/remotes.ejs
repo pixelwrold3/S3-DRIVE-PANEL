@@ -134,13 +134,7 @@
               <td class="mono"><%= run.archive_name || '—' %></td>
               <td><%= run.archive_size_bytes ? (run.archive_size_bytes / (1024 * 1024)).toFixed(2) + ' MB' : '—' %></td>
               <td>
-                <% if (run.status === 'success') { %>
-                  <span class="badge badge-success">Success</span>
-                <% } else if (run.status === 'running') { %>
-                  <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
-                <% } else { %>
-                  <span class="badge badge-danger">Failed</span>
-                <% } %>
+                <%- include('partials/status-badge', { status: run.status, title: '' }) %>
               </td>
               <td>
                 <a href="/remotes/<%= encodeURIComponent(run.remote_name) %>/jobs/<%= run.job_id %>" class="btn btn-sm">Inspect</a>

@@ -5,7 +5,16 @@ const { db } = require('../db/database');
 const { requireApiAuth } = require('../services/auth');
 const rcloneService = require('../services/rclone');
 const fsService = require('../services/filesystem');
-const { formatJobRow, isJobRunning, getRunningRunId, executeJob } = require('../services/runner');
+const {
+  formatJobRow,
+  isJobRunning,
+  isJobPaused,
+  getRunningRunId,
+  pauseJob,
+  resumeJob,
+  killJob,
+  executeJob,
+} = require('../services/runner');
 const {
   buildCronFromSchedule,
   describeSchedule,
@@ -21,9 +30,13 @@ router.use(requireApiAuth);
 
 function enrichJob(row) {
   const job = formatJobRow(row);
+  const active = isJobRunning(job.id);
+  const paused = isJobPaused(job.id);
   return {
     ...job,
-    running: isJobRunning(job.id),
+    active,
+    paused,
+    running: active && !paused,
     active_run_id: getRunningRunId(job.id),
     schedule_summary: describeSchedule(job.schedule_mode, job.schedule_config, job.cron_expression),
     next_run_at: getNextRunAt(job.cron_expression, job.enabled),
@@ -320,6 +333,36 @@ router.post('/jobs/:jobId/run', (req, res) => {
     runId: activeRunId,
     status: 'running',
   });
+});
+
+router.post('/jobs/:jobId/pause', (req, res) => {
+  try {
+    const jobId = parseInt(req.params.jobId, 10);
+    const result = pauseJob(jobId, req.user?.username || 'admin');
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.post('/jobs/:jobId/resume', (req, res) => {
+  try {
+    const jobId = parseInt(req.params.jobId, 10);
+    const result = resumeJob(jobId, req.user?.username || 'admin');
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
+
+router.post('/jobs/:jobId/kill', (req, res) => {
+  try {
+    const jobId = parseInt(req.params.jobId, 10);
+    const result = killJob(jobId, req.user?.username || 'admin');
+    return res.json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ error: err.message });
+  }
 });
 
 router.get('/jobs/:jobId/remote-files', async (req, res) => {

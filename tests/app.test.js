@@ -317,7 +317,51 @@ async function waitForRunCompletion(runId, cookieHeader, maxAttempts = 120) {
   assert.equal(snapRunRecord.status, 'success', `Snapshot run failed: ${snapRunRecord.error_message}`);
   assert.match(snapRunRecord.archive_name, /^Automated Backup \(volumes_sample\) \d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/);
 
-  // 11. Logout invalidates session cookie
+  // 11. Test Kill endpoint on an active run & confirm temp staging cleanup
+  const killSrcDir = path.join(tmpTestDir, 'kill_test_src');
+  fs.mkdirSync(killSrcDir, { recursive: true });
+  for (let i = 0; i < 600; i++) {
+    fs.writeFileSync(path.join(killSrcDir, `file_${i}.txt`), `payload-${i}-`.repeat(200));
+  }
+  const createKillJobRes = await fetch(`${baseUrl}/api/remotes/gdrive-test/jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookieHeader },
+    body: JSON.stringify({
+      name: 'Kill Test Backup',
+      source_dirs: [killSrcDir],
+      remote_dest: 'backups',
+      archive_format: 'tar.gz',
+      backup_mode: 'single',
+      max_part_size_mb: 1200,
+      retention_count: 3,
+      schedule_mode: 'hourly',
+      schedule_config: { everyHours: 1, minute: 0 },
+      enabled: false,
+    }),
+  });
+  assert.equal(createKillJobRes.status, 201);
+  const { job: killTargetJob } = await createKillJobRes.json();
+
+  const startKillRun = await fetch(`${baseUrl}/api/jobs/${killTargetJob.id}/run`, {
+    method: 'POST',
+    headers: { Cookie: cookieHeader },
+  });
+  assert.equal(startKillRun.status, 202);
+  const { runId: killRunId } = await startKillRun.json();
+
+  const killRes = await fetch(`${baseUrl}/api/jobs/${killTargetJob.id}/kill`, {
+    method: 'POST',
+    headers: { Cookie: cookieHeader },
+  });
+  assert.ok(killRes.status === 200 || killRes.status === 404);
+  const killRunRecord = await waitForRunCompletion(killRunId, cookieHeader);
+  assert.ok(killRunRecord, 'Killed run did not settle in time');
+  if (killRes.status === 200) {
+    assert.equal(killRunRecord.status, 'killed');
+  }
+  assert.equal(fs.readdirSync(process.env.TEMP_DIR).length, 0);
+
+  // 12. Logout invalidates session cookie
   const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
     method: 'POST',
     headers: { Cookie: cookieHeader },

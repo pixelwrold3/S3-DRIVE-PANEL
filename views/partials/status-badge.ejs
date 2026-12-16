@@ -1,0 +1,11 @@
+<% if (status === 'success') { %>
+  <span class="badge badge-success">Success</span>
+<% } else if (status === 'running') { %>
+  <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
+<% } else if (status === 'paused') { %>
+  <span class="badge badge-warning">Stopped (Paused)</span>
+<% } else if (status === 'killed') { %>
+  <span class="badge badge-danger" title="<%= typeof title !== 'undefined' ? title : '' %>">Killed</span>
+<% } else { %>
+  <span class="badge badge-danger" title="<%= typeof title !== 'undefined' ? title : '' %>">Failed</span>
+<% } %>

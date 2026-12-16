@@ -13,12 +13,14 @@
   <div>
     <div class="actions-row">
       <h1 class="page-title"><%= job.name %></h1>
-      <% if (job.running) { %>
+      <% if (job.paused) { %>
+        <span class="badge badge-warning" id="job-status-badge">Stopped (Paused)</span>
+      <% } else if (job.running) { %>
         <span class="badge badge-info" id="job-status-badge"><span class="pulse-dot"></span>Running</span>
       <% } else if (job.enabled) { %>
         <span class="badge badge-success" id="job-status-badge">Enabled</span>
       <% } else { %>
-        <span class="badge badge-muted" id="job-status-badge">Paused</span>
+        <span class="badge badge-muted" id="job-status-badge">Schedule Off</span>
       <% } %>
     </div>
     <p class="page-subtitle">
@@ -31,10 +33,32 @@
       <%- include('partials/icon', { name: 'arrowLeft' }) %>
       <span>Back to <%= remoteName %></span>
     </a>
-    <button type="button" class="btn btn-success" id="run-now-btn" <%= job.running ? 'disabled' : '' %>>
-      <%- include('partials/icon', { name: 'play' }) %>
-      <span>Run Backup Now</span>
-    </button>
+    <div class="actions-row" id="job-control-actions">
+      <% if (job.running) { %>
+        <button type="button" class="btn btn-warning" id="pause-job-btn">
+          <%- include('partials/icon', { name: 'pause' }) %>
+          <span>Stop</span>
+        </button>
+        <button type="button" class="btn btn-danger" id="kill-job-btn">
+          <%- include('partials/icon', { name: 'stop' }) %>
+          <span>Kill</span>
+        </button>
+      <% } else if (job.paused) { %>
+        <button type="button" class="btn btn-success" id="resume-job-btn">
+          <%- include('partials/icon', { name: 'play' }) %>
+          <span>Resume</span>
+        </button>
+        <button type="button" class="btn btn-danger" id="kill-job-btn">
+          <%- include('partials/icon', { name: 'stop' }) %>
+          <span>Kill</span>
+        </button>
+      <% } else { %>
+        <button type="button" class="btn btn-success" id="run-now-btn">
+          <%- include('partials/icon', { name: 'play' }) %>
+          <span>Run Backup Now</span>
+        </button>
+      <% } %>
+    </div>
   </div>
 </div>
 
@@ -159,13 +183,7 @@
               </td>
               <td><%= run.duration_ms ? (run.duration_ms / 1000).toFixed(1) + 's' : '—' %></td>
               <td>
-                <% if (run.status === 'success') { %>
-                  <span class="badge badge-success">Success</span>
-                <% } else if (run.status === 'running') { %>
-                  <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
-                <% } else { %>
-                  <span class="badge badge-danger" title="<%= run.error_message || '' %>">Failed</span>
-                <% } %>
+                <%- include('partials/status-badge', { status: run.status, title: run.error_message || '' }) %>
               </td>
               <td>
                 <button type="button" class="btn btn-sm" onclick="JobDetail.viewRunLog(<%= run.id %>)">View Log</button>
@@ -180,6 +198,7 @@
 
 <script>
   window.__JOB_ID__ = <%- JSON.stringify(job.id) %>;
+  window.__JOB_ENABLED__ = <%- JSON.stringify(Boolean(job.enabled)) %>;
   window.__INITIAL_RUN_ID__ = <%- JSON.stringify(runs.length > 0 ? runs[0].id : null) %>;
   window.__INITIAL_RUN_STATUS__ = <%- JSON.stringify(runs.length > 0 ? runs[0].status : null) %>;
 </script>

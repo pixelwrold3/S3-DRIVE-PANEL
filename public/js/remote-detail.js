@@ -360,6 +360,37 @@ window.RemotePanel = (() => {
     }
   }
 
+  async function pauseJob(jobId) {
+    try {
+      await RBP.apiFetch(`/api/jobs/${jobId}/pause`, { method: 'POST' });
+      RBP.showToast('Backup stopped (paused).', 'info');
+      window.location.reload();
+    } catch (err) {
+      RBP.showToast(err.message, 'error');
+    }
+  }
+
+  async function resumeJob(jobId) {
+    try {
+      await RBP.apiFetch(`/api/jobs/${jobId}/resume`, { method: 'POST' });
+      RBP.showToast('Backup resumed!', 'success');
+      window.location.reload();
+    } catch (err) {
+      RBP.showToast(err.message, 'error');
+    }
+  }
+
+  async function killJob(jobId) {
+    if (!confirm('Kill the active backup run?')) return;
+    try {
+      await RBP.apiFetch(`/api/jobs/${jobId}/kill`, { method: 'POST' });
+      RBP.showToast('Kill signal sent.', 'info');
+      setTimeout(() => window.location.reload(), 600);
+    } catch (err) {
+      RBP.showToast(err.message, 'error');
+    }
+  }
+
   async function toggleJob(jobId) {
     try {
       await RBP.apiFetch(`/api/jobs/${jobId}/toggle`, { method: 'POST' });
@@ -578,6 +609,9 @@ window.RemotePanel = (() => {
     closeFsModal,
     closeRemoteFsModal,
     runJob,
+    pauseJob,
+    resumeJob,
+    killJob,
     toggleJob,
     deleteJob,
   };

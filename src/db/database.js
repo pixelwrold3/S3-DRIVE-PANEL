@@ -119,13 +119,13 @@ class DatabaseManager {
        SET status = 'failed',
            error_message = COALESCE(error_message, 'Server stopped while backup was running'),
            finished_at = COALESCE(finished_at, ?)
-       WHERE status = 'running'`,
+       WHERE status IN ('running', 'paused')`,
       [now]
     );
     this.db.run(
       `UPDATE backup_jobs
        SET last_status = 'failed'
-       WHERE last_status = 'running'`
+       WHERE last_status IN ('running', 'paused')`
     );
   }
 

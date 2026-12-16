@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tarfile
@@ -23,6 +24,31 @@ import uuid
 
 ARCHIVE_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.tar(?:\.gz)?(?:\.part\d+)?$")
 SNAPSHOT_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$")
+LINUX_VIRTUAL_DIRS = {"/proc", "/sys", "/dev", "/run", "/lost+found"}
+
+_ACTIVE_RCLONE_PROC = None
+_KILL_REQUESTED = False
+
+
+def _handle_term_signal(signum, _frame):
+    global _KILL_REQUESTED
+    _KILL_REQUESTED = True
+    proc = _ACTIVE_RCLONE_PROC
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    raise InterruptedError(f"Terminated by signal {signum}")
+
+
+for _sig_name in ("SIGTERM", "SIGINT"):
+    _sig = getattr(signal, _sig_name, None)
+    if _sig is not None:
+        try:
+            signal.signal(_sig, _handle_term_signal)
+        except ValueError:
+            pass
 
 
 def emit(event_type, **payload):
@@ -206,8 +232,13 @@ def create_tar_archive(
                 log(f"Warning accessing path during tar walk: {walk_err}", level="warn")
 
             for root, dirs, files in os.walk(src_abs, followlinks=False, onerror=on_walk_error):
+                if _KILL_REQUESTED:
+                    raise InterruptedError("Backup terminated by user")
                 root_norm = os.path.normcase(os.path.abspath(root))
                 if root_norm == temp_dir_norm or root_norm.startswith(temp_dir_norm + os.sep):
+                    dirs[:] = []
+                    continue
+                if os.name != "nt" and root in LINUX_VIRTUAL_DIRS:
                     dirs[:] = []
                     continue
 
@@ -218,6 +249,9 @@ def create_tar_archive(
                 kept_dirs = []
                 for d in dirs:
                     d_abs = os.path.join(root, d)
+                    if os.name != "nt" and d_abs in LINUX_VIRTUAL_DIRS:
+                        log(f"Skipping Linux virtual filesystem: {d_abs}", level="info")
+                        continue
                     d_norm = os.path.normcase(os.path.abspath(d_abs))
                     if d_norm == temp_dir_norm:
                         continue
@@ -331,6 +365,7 @@ def run_rclone_upload(rclone_bin, rclone_config, local_path, remote_target, cfg=
             *upload_flags,
         ],
     )
+    global _ACTIVE_RCLONE_PROC
     log(f"Running rclone upload to {remote_target}")
     output_lines = []
     with subprocess.Popen(
@@ -341,14 +376,18 @@ def run_rclone_upload(rclone_bin, rclone_config, local_path, remote_target, cfg=
         encoding="utf-8",
         errors="replace",
     ) as proc:
-        assert proc.stdout is not None
-        for raw_line in proc.stdout:
-            line = sanitize_rclone_line(raw_line.strip())
-            if line:
-                output_lines.append(line)
-                log(f"[rclone] {line}")
+        _ACTIVE_RCLONE_PROC = proc
+        try:
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                line = sanitize_rclone_line(raw_line.strip())
+                if line:
+                    output_lines.append(line)
+                    log(f"[rclone] {line}")
 
-        exit_code = proc.wait()
+            exit_code = proc.wait()
+        finally:
+            _ACTIVE_RCLONE_PROC = None
     if exit_code != 0:
         err_lines = [l for l in output_lines if "ERROR" in l or "Failed" in l]
         tail_src = err_lines[-3:] if err_lines else output_lines[-5:]
@@ -657,7 +696,7 @@ def execute_single_backup(cfg):
 
     os.makedirs(temp_dir, exist_ok=True)
     archive_name, archive_prefix = build_archive_filename(job_name, source_dirs, archive_format)
-    staging_dir = os.path.join(temp_dir, f"run_{uuid.uuid4().hex[:10]}")
+    staging_dir = cfg.get("staging_dir") or os.path.join(temp_dir, f"run_{uuid.uuid4().hex[:10]}")
     os.makedirs(staging_dir, exist_ok=True)
     local_tar_path = os.path.join(staging_dir, archive_name)
     remote_target = build_remote_target(remote_name, remote_dest, archive_name)
@@ -763,6 +802,8 @@ def collect_snapshot_units(source_dirs, exclude_patterns, temp_dir_abs):
         entries = sorted(os.scandir(src_abs), key=lambda e: e.name.lower())
         for entry in entries:
             entry_abs = entry.path
+            if os.name != "nt" and entry_abs in LINUX_VIRTUAL_DIRS:
+                continue
             entry_norm = os.path.normcase(os.path.abspath(entry_abs))
             if entry_norm == temp_dir_norm or entry_norm.startswith(temp_dir_norm + os.sep):
                 continue
@@ -808,7 +849,7 @@ def execute_snapshot_folders_backup(cfg):
     snapshot_folder, snapshot_prefix = build_snapshot_folder_name(job_name, source_dirs)
     snapshot_remote_dest = join_remote_subpath(remote_dest, snapshot_folder)
     remote_snapshot_target = build_remote_target(remote_name, snapshot_remote_dest)
-    staging_dir = os.path.join(temp_dir, f"run_{uuid.uuid4().hex[:10]}")
+    staging_dir = cfg.get("staging_dir") or os.path.join(temp_dir, f"run_{uuid.uuid4().hex[:10]}")
     os.makedirs(staging_dir, exist_ok=True)
 
     ext = ".tar.gz" if archive_format == "tar.gz" else ".tar"

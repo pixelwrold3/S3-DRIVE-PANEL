@@ -3,7 +3,7 @@ const config = require('../config');
 const { db } = require('../db/database');
 const { requirePageAuth } = require('../services/auth');
 const rcloneService = require('../services/rclone');
-const { formatJobRow, isJobRunning } = require('../services/runner');
+const { formatJobRow, isJobRunning, isJobPaused } = require('../services/runner');
 const { describeSchedule, getNextRunAt } = require('../services/scheduler');
 
 const router = express.Router();
@@ -13,9 +13,13 @@ router.use(requirePageAuth);
 
 function enrichJob(row) {
   const job = formatJobRow(row);
+  const active = isJobRunning(job.id);
+  const paused = isJobPaused(job.id);
   return {
     ...job,
-    running: isJobRunning(job.id),
+    active,
+    paused,
+    running: active && !paused,
     schedule_summary: describeSchedule(job.schedule_mode, job.schedule_config, job.cron_expression),
     next_run_at: getNextRunAt(job.cron_expression, job.enabled),
   };

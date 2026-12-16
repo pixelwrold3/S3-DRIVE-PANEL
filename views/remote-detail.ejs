@@ -73,18 +73,24 @@
                   <%= job.name %>
                 </a>
               </h3>
-              <% if (job.running) { %>
+              <% if (job.paused) { %>
+                <span class="badge badge-warning">Stopped (Paused)</span>
+              <% } else if (job.running) { %>
                 <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
               <% } else if (job.enabled) { %>
                 <span class="badge badge-success">Enabled</span>
               <% } else { %>
-                <span class="badge badge-muted">Paused</span>
+                <span class="badge badge-muted">Schedule Off</span>
               <% } %>
 
               <% if (job.last_status === 'success') { %>
                 <span class="badge badge-success">Last: Success</span>
               <% } else if (job.last_status === 'failed') { %>
                 <span class="badge badge-danger">Last: Failed</span>
+              <% } else if (job.last_status === 'killed') { %>
+                <span class="badge badge-danger">Last: Killed</span>
+              <% } else if (job.last_status === 'paused') { %>
+                <span class="badge badge-warning">Stopped (Paused)</span>
               <% } else if (job.last_status === 'running') { %>
                 <span class="badge badge-info">In Progress</span>
               <% } else { %>
@@ -102,10 +108,30 @@
           </div>
 
           <div class="actions-row">
-            <button type="button" class="btn btn-success btn-sm" onclick="RemotePanel.runJob(<%= job.id %>)" <%= job.running ? 'disabled' : '' %>>
-              <%- include('partials/icon', { name: 'play' }) %>
-              <span>Run Now</span>
-            </button>
+            <% if (job.running) { %>
+              <button type="button" class="btn btn-warning btn-sm" onclick="RemotePanel.pauseJob(<%= job.id %>)">
+                <%- include('partials/icon', { name: 'pause' }) %>
+                <span>Stop</span>
+              </button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="RemotePanel.killJob(<%= job.id %>)">
+                <%- include('partials/icon', { name: 'stop' }) %>
+                <span>Kill</span>
+              </button>
+            <% } else if (job.paused) { %>
+              <button type="button" class="btn btn-success btn-sm" onclick="RemotePanel.resumeJob(<%= job.id %>)">
+                <%- include('partials/icon', { name: 'play' }) %>
+                <span>Resume</span>
+              </button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="RemotePanel.killJob(<%= job.id %>)">
+                <%- include('partials/icon', { name: 'stop' }) %>
+                <span>Kill</span>
+              </button>
+            <% } else { %>
+              <button type="button" class="btn btn-success btn-sm" onclick="RemotePanel.runJob(<%= job.id %>)">
+                <%- include('partials/icon', { name: 'play' }) %>
+                <span>Run Now</span>
+              </button>
+            <% } %>
             <a href="/remotes/<%= encodeURIComponent(remoteName) %>/jobs/<%= job.id %>" class="btn btn-sm">
               Logs &amp; Files
             </a>
@@ -113,9 +139,9 @@
               Edit
             </button>
             <button type="button" class="btn btn-sm" onclick="RemotePanel.toggleJob(<%= job.id %>)">
-              <%= job.enabled ? 'Pause' : 'Enable' %>
+              <%= job.enabled ? 'Pause Schedule' : 'Enable Schedule' %>
             </button>
-            <button type="button" class="btn btn-danger btn-sm" onclick="RemotePanel.deleteJob(<%= job.id %>, '<%= job.name.replace(/'/g, "\\'") %>')">
+            <button type="button" class="btn btn-danger btn-sm" onclick="RemotePanel.deleteJob(<%= job.id %>, '<%= job.name.replace(/'/g, "\\'") %>')" <%= job.active ? 'disabled' : '' %>>
               Delete
             </button>
           </div>
@@ -190,13 +216,7 @@
               <td><%= run.archive_size_bytes ? (run.archive_size_bytes / (1024 * 1024)).toFixed(2) + ' MB' : '—' %></td>
               <td><%= deleted.length > 0 ? deleted.length + ' old deleted' : '—' %></td>
               <td>
-                <% if (run.status === 'success') { %>
-                  <span class="badge badge-success">Success</span>
-                <% } else if (run.status === 'running') { %>
-                  <span class="badge badge-info"><span class="pulse-dot"></span>Running</span>
-                <% } else { %>
-                  <span class="badge badge-danger" title="<%= run.error_message || '' %>">Failed</span>
-                <% } %>
+                <%- include('partials/status-badge', { status: run.status, title: run.error_message || '' }) %>
               </td>
               <td><a href="/remotes/<%= encodeURIComponent(remoteName) %>/jobs/<%= run.job_id %>" class="btn btn-sm">Details</a></td>
             </tr>
