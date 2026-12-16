@@ -231,6 +231,7 @@ test('Login, session protection, remote discovery, directory browser, job CRUD, 
       source_dirs: [sampleSrcDir],
       remote_dest: 'backups',
       archive_format: 'tar',
+      backup_mode: 'single',
       exclude_patterns: [],
       retention_count: 3,
       schedule_mode: 'hourly',
@@ -278,7 +279,7 @@ async function waitForRunCompletion(runId, cookieHeader, maxAttempts = 120) {
   const remoteFilesJson = await remoteFilesRes.json();
   assert.ok(remoteFilesJson.files.some((f) => f.name === runRecord.archive_name));
 
-  // 10. Create & run a snapshot_folders backup job
+  // 10. Create & run a job with omitted backup_mode (must default to snapshot_folders)
   const snapSrcDir = path.join(tmpTestDir, 'volumes_sample');
   fs.mkdirSync(path.join(snapSrcDir, 'server-alpha'), { recursive: true });
   fs.writeFileSync(path.join(snapSrcDir, 'server-alpha', 'world.txt'), 'chunk-data');
@@ -291,7 +292,6 @@ async function waitForRunCompletion(runId, cookieHeader, maxAttempts = 120) {
       source_dirs: [snapSrcDir],
       remote_dest: 'backups',
       archive_format: 'tar.gz',
-      backup_mode: 'snapshot_folders',
       max_part_size_mb: 1200,
       exclude_patterns: [],
       retention_count: 3,

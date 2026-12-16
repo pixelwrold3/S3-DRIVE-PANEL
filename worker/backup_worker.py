@@ -970,9 +970,9 @@ def execute_snapshot_folders_backup(cfg):
 
 
 def execute_backup(cfg):
-    if cfg.get("backup_mode") == "snapshot_folders":
-        return execute_snapshot_folders_backup(cfg)
-    return execute_single_backup(cfg)
+    if cfg.get("backup_mode") == "single":
+        return execute_single_backup(cfg)
+    return execute_snapshot_folders_backup(cfg)
 
 
 def main():

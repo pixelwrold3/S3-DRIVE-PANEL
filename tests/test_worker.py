@@ -177,6 +177,7 @@ class BackupWorkerTests(unittest.TestCase):
             "remote_dest": "backups/web",
             "source_dirs": [self.src_dir],
             "archive_format": "tar",
+            "backup_mode": "single",
             "exclude_patterns": ["node_modules/**", "*.log"],
             "retention_count": 3,
             "temp_dir": self.temp_dir,
@@ -230,6 +231,7 @@ class BackupWorkerTests(unittest.TestCase):
             "remote_dest": "backups",
             "source_dirs": [self.src_dir],
             "archive_format": "tar.gz",
+            "backup_mode": "single",
             "exclude_patterns": [],
             "retention_count": 2,  # Even if retention is lower, failure MUST NOT delete!
             "temp_dir": self.temp_dir,

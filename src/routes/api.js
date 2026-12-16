@@ -65,7 +65,7 @@ function validateJobPayload(body) {
   const sourceDirs = fsService.validateSourceDirs(body.source_dirs);
   const remoteDest = rcloneService.normalizeRemoteSubpath(body.remote_dest || '');
   const archiveFormat = body.archive_format === 'tar' ? 'tar' : 'tar.gz';
-  const backupMode = body.backup_mode === 'snapshot_folders' ? 'snapshot_folders' : 'single';
+  const backupMode = body.backup_mode === 'single' ? 'single' : 'snapshot_folders';
   const rawPartMb =
     body.max_part_size_mb === undefined || body.max_part_size_mb === ''
       ? 1200

@@ -63,7 +63,7 @@ class DatabaseManager {
         source_dirs TEXT NOT NULL,
         remote_dest TEXT NOT NULL DEFAULT '',
         archive_format TEXT NOT NULL DEFAULT 'tar.gz',
-        backup_mode TEXT NOT NULL DEFAULT 'single',
+        backup_mode TEXT NOT NULL DEFAULT 'snapshot_folders',
         max_part_size_mb INTEGER NOT NULL DEFAULT 1200,
         exclude_patterns TEXT NOT NULL DEFAULT '[]',
         schedule_mode TEXT NOT NULL DEFAULT 'hourly',
@@ -105,7 +105,7 @@ class DatabaseManager {
 
     const jobCols = this.all('PRAGMA table_info(backup_jobs)').map((c) => c.name);
     if (!jobCols.includes('backup_mode')) {
-      this.db.run("ALTER TABLE backup_jobs ADD COLUMN backup_mode TEXT NOT NULL DEFAULT 'single'");
+      this.db.run("ALTER TABLE backup_jobs ADD COLUMN backup_mode TEXT NOT NULL DEFAULT 'snapshot_folders'");
     }
     if (!jobCols.includes('max_part_size_mb')) {
       this.db.run('ALTER TABLE backup_jobs ADD COLUMN max_part_size_mb INTEGER NOT NULL DEFAULT 1200');

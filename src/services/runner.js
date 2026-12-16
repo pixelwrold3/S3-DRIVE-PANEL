@@ -264,7 +264,7 @@ async function executeJob(jobId, triggerType = 'manual') {
     remote_dest: job.remote_dest || '',
     source_dirs: job.source_dirs,
     archive_format: job.archive_format || 'tar.gz',
-    backup_mode: job.backup_mode || 'single',
+    backup_mode: job.backup_mode || 'snapshot_folders',
     max_part_size_mb: Number(job.max_part_size_mb ?? 1200),
     exclude_patterns: job.exclude_patterns || [],
     retention_count: Number(job.retention_count ?? 3),
