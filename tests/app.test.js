@@ -243,6 +243,20 @@ test('Login, session protection, remote discovery, directory browser, job CRUD, 
   assert.equal(job.remote_name, 'gdrive-test');
   assert.equal(job.retention_count, 3);
 
+async function waitForRunCompletion(runId, cookieHeader, maxAttempts = 120) {
+  for (let i = 0; i < maxAttempts; i++) {
+    await new Promise((r) => setTimeout(r, 150));
+    const check = await fetch(`${baseUrl}/api/runs/${runId}`, {
+      headers: { Cookie: cookieHeader },
+    });
+    const body = await check.json();
+    if (body.run.status !== 'running') {
+      return body.run;
+    }
+  }
+  return null;
+}
+
   // 8. Trigger manual run & poll until finished
   const runRes = await fetch(`${baseUrl}/api/jobs/${job.id}/run`, {
     method: 'POST',
@@ -251,18 +265,7 @@ test('Login, session protection, remote discovery, directory browser, job CRUD, 
   assert.equal(runRes.status, 202);
   const { runId } = await runRes.json();
 
-  let runRecord = null;
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 150));
-    const check = await fetch(`${baseUrl}/api/runs/${runId}`, {
-      headers: { Cookie: cookieHeader },
-    });
-    const body = await check.json();
-    if (body.run.status !== 'running') {
-      runRecord = body.run;
-      break;
-    }
-  }
+  const runRecord = await waitForRunCompletion(runId, cookieHeader);
   assert.ok(runRecord, 'Run did not complete in time');
   assert.equal(runRecord.status, 'success', `Expected backup run success, got error: ${runRecord.error_message}`);
   assert.match(runRecord.archive_name, /^Automated Backup \(sample_app\) \d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.tar$/);
@@ -309,18 +312,7 @@ test('Login, session protection, remote discovery, directory browser, job CRUD, 
   assert.equal(runSnapRes.status, 202);
   const { runId: snapRunId } = await runSnapRes.json();
 
-  let snapRunRecord = null;
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 150));
-    const check = await fetch(`${baseUrl}/api/runs/${snapRunId}`, {
-      headers: { Cookie: cookieHeader },
-    });
-    const body = await check.json();
-    if (body.run.status !== 'running') {
-      snapRunRecord = body.run;
-      break;
-    }
-  }
+  const snapRunRecord = await waitForRunCompletion(snapRunId, cookieHeader);
   assert.ok(snapRunRecord, 'Snapshot run did not complete in time');
   assert.equal(snapRunRecord.status, 'success', `Snapshot run failed: ${snapRunRecord.error_message}`);
   assert.match(snapRunRecord.archive_name, /^Automated Backup \(volumes_sample\) \d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/);

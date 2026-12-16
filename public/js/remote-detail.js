@@ -258,7 +258,7 @@ window.RemotePanel = (() => {
     jobFormErrorEl.style.display = 'none';
     jobNameEl.value = 'Automated Backup';
     jobFormatEl.value = 'tar.gz';
-    if (backupModeEl) backupModeEl.value = 'single';
+    if (backupModeEl) backupModeEl.value = 'snapshot_folders';
     if (maxPartSizeEl) maxPartSizeEl.value = '1200';
     remoteDestEl.value = 'backups';
     retentionEl.value = '3';

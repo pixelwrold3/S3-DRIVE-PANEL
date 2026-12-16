@@ -237,10 +237,10 @@
           <div class="form-group">
             <label for="backup-mode">Backup Mode</label>
             <select id="backup-mode">
-              <option value="single">Single Archive (1 tar for all directories)</option>
-              <option value="snapshot_folders">Snapshot Folder (1 tar per subfolder + auto-split)</option>
+              <option value="snapshot_folders" selected>Dated Snapshot Folder (1 tar per subfolder + auto-split)</option>
+              <option value="single">Single Archive (1 tar file for all directories)</option>
             </select>
-            <span class="help-text">Use <strong>Snapshot Folder</strong> for large folders like Pterodactyl <code>volumes/</code> (creates a dated folder with 1 tar per server ID).</span>
+            <span class="help-text">Creates a dated folder on remote (e.g. <code>Automated Backup (volumes) 2026-12-16_23-25-00/</code>) and deletes old dated folders based on retention.</span>
           </div>
 
           <div class="form-group">
