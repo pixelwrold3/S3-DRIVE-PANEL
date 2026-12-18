@@ -19,7 +19,13 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 apt-get update -y
-apt-get install -y curl python3 rclone
+apt-get install -y curl python3 unzip git openssl ca-certificates
+
+# Install official latest rclone only if missing (avoid overwriting with older apt rclone)
+if ! command -v rclone >/dev/null 2>&1; then
+  echo "Installing official latest rclone..."
+  curl -fsSL https://rclone.org/install.sh | bash
+fi
 
 # Install Node.js 20 LTS if missing or < 18
 NEED_NODE=0
@@ -70,6 +76,13 @@ DATA_DIR=$APP_DIR/data
 TEMP_DIR=/tmp/rclone-backup-panel
 RCLONE_BIN=rclone
 RCLONE_CONFIG=$RCLONE_CONF_VAL
+RCLONE_DRIVE_CHUNK_SIZE=128M
+RCLONE_TPS_LIMIT=2
+RCLONE_TPS_BURST=2
+RCLONE_RETRIES=5
+RCLONE_RETRIES_SLEEP=30s
+RCLONE_PART_COOLDOWN_SEC=8
+RCLONE_EXTRA_ARGS=
 PYTHON_BIN=python3
 TZ=Asia/Kolkata
 EOF
